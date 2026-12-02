@@ -201,10 +201,12 @@ a known risk and takes precedence over that wait, but only for the versions the 
 
 For [#85](https://github.com/viell-dev/slop-html-page-viewer/issues/85), remove the root
 `eslint-plugin-n` override once the Obsidian linter's SDL dependency resolves without an affected
-`minimatch`. In `test/e2e`, remove Mocha's `glob` and `minimatch` overrides individually once its
-ranges resolve `glob` 14.0.2 and `minimatch` 11.0.1 or later, respectively. Remove the
-`readdir-glob` override once WebdriverIO's archive tools resolve `minimatch` 11.0.1 or later on
-that path. Rerun the corresponding audit and consumer checks when removing each override.
+`minimatch`. In `test/e2e`, for #85 and [#220](https://github.com/viell-dev/slop-html-page-viewer/issues/220),
+remove Mocha's `glob` and `minimatch` overrides individually once its ranges resolve `glob` 14.0.6
+and `minimatch` 11.0.8 or later, respectively. Remove the `readdir-glob` override once WebdriverIO's
+archive tools resolve `minimatch` 11.0.8 or later on that path, and the `wdio-obsidian-service`
+override once that service's range resolves `tar` 8.0.2 or later. Rerun the corresponding audit and
+consumer checks when removing each override.
 
 ## Branches
 
