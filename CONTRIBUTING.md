@@ -208,6 +208,16 @@ archive tools resolve `minimatch` 11.0.8 or later on that path, and the `wdio-ob
 override once that service's range resolves `tar` 8.0.2 or later. Rerun the corresponding audit and
 consumer checks when removing each override.
 
+The root `eslint` overrides under `@microsoft/eslint-plugin-sdl` and `eslint-plugin-import` are for
+compatibility, not an advisory ([#221](https://github.com/viell-dev/slop-html-page-viewer/issues/221)).
+The Obsidian linter depends on both, and their peer ranges end at ESLint 9, as does that of SDL's
+`eslint-plugin-react`; the overrides let them use the root's ESLint 10, under which the rules of
+theirs that the linter turns on work. Remove each override once the version that the linter resolves
+includes ESLint 10 in its own range, SDL's together with its `eslint-plugin-react`, and check that
+`npm ls --all` and `npm run lint` still pass. Until then, check any rule of theirs that a linter
+update turns on: some of `eslint-plugin-import`'s and `eslint-plugin-react`'s other rules fail under
+ESLint 10.
+
 ## Branches
 
 The fork keeps every change that could serve upstream separate, so that it can be offered upstream

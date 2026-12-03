@@ -689,10 +689,10 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       this.scriptsEnabled && this.plugin.settings.copyLocalFiles ? this.localFiles() : undefined;
     this.copyingFiles = copyFiles !== undefined;
     let page: string;
-    let ownStyles = false;
-    let madeInert = false;
-    let shownStyle: string | null = null;
-    let leftOut = 0;
+    let ownStyles: boolean;
+    let madeInert: boolean;
+    let shownStyle: string | null;
+    let leftOut: number;
     try {
       const prepared = await preparePage(
         data,

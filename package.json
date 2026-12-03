@@ -27,11 +27,10 @@
     "test:e2e:docker": "node scripts/e2e-docker.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.10.1",
     "esbuild": "^0.25.12",
-    "eslint": "^9.39.5",
+    "eslint": "^10.15.0",
     "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^17.13.0",
     "jsdom": "^30.1.2",
@@ -42,7 +41,11 @@
   },
   "overrides": {
     "@microsoft/eslint-plugin-sdl": {
+      "eslint": "$eslint",
       "eslint-plugin-n": "17.24.0"
+    },
+    "eslint-plugin-import": {
+      "eslint": "$eslint"
     }
   }
 }
