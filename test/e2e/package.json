@@ -19,10 +19,10 @@
   "overrides": {
     "mocha": {
       "glob": "14.0.6",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "readdir-glob": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "wdio-obsidian-service": {
       "tar": "8.0.2"
