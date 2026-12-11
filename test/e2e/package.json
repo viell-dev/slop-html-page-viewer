@@ -17,6 +17,9 @@
     "wdio-obsidian-service": "3.5.0"
   },
   "overrides": {
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    },
     "mocha": {
       "glob": "14.0.6",
       "minimatch": "11.0.10"

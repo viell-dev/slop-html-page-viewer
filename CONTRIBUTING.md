@@ -205,8 +205,10 @@ For [#85](https://github.com/viell-dev/slop-html-page-viewer/issues/85), remove 
 remove Mocha's `glob` and `minimatch` overrides individually once its ranges resolve `glob` 14.0.6
 and `minimatch` 11.0.10 or later, respectively. Remove the `readdir-glob` override once WebdriverIO's
 archive tools resolve `minimatch` 11.0.10 or later on that path, and the `wdio-obsidian-service`
-override once that service's range resolves `tar` 8.0.2 or later. Rerun the corresponding audit and
-consumer checks when removing each override.
+override once that service's range resolves `tar` 8.0.2 or later. For
+[#225](https://github.com/viell-dev/slop-html-page-viewer/issues/225), remove the `cheerio-select`
+override once its range and `css-select`'s resolve `css-what` 8.1.0 or later. Rerun the corresponding
+audit and consumer checks when removing each override.
 
 The root `eslint` overrides under `@microsoft/eslint-plugin-sdl` and `eslint-plugin-import` are for
 compatibility, not an advisory ([#221](https://github.com/viell-dev/slop-html-page-viewer/issues/221)).
