@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
     "allowImportingTsExtensions": true,
-    "baseUrl": ".",
     "inlineSourceMap": true,
     "inlineSources": true,
     "isolatedModules": true,

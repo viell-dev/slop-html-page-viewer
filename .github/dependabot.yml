@@ -14,6 +14,20 @@ updates:
     groups:
       development:
         dependency-type: development
+    ignore:
+      # @types/node describes the Node.js major version in `.nvmrc`, and
+      # changes with it, by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint, which runs the type-aware lint rules, supports
+      # TypeScript below 6.1 only (#232). Remove this once its peer range
+      # includes TypeScript 7.
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
+      # The unit tests' stand-ins need changes for jsdom 31 (#233). Remove
+      # this with them.
+      - dependency-name: "jsdom"
+        versions: [">=31.0.0"]
   # The end-to-end test tools, kept apart from the root package; see #21.
   - package-ecosystem: npm
     directory: /test/e2e
@@ -26,6 +40,9 @@ updates:
       e2e:
         patterns: ["*"]
     ignore:
+      # As in the root package.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
       # support/late-requests.ts wraps the Runnable#run of the Mocha that
       # @wdio/mocha-framework runs, and every test fails under another copy.
       # Remove this once @wdio/mocha-framework depends on the new major.

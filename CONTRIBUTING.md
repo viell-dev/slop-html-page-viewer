@@ -30,7 +30,8 @@ authorized publishing it. Report vulnerabilities privately, as [SECURITY.md](SEC
 
 Development needs npm and the Node.js version in `.nvmrc`; in the checkout, `nvm use`
 or `fnm use` selects it. CI and the release workflow read the same file. The end-to-end Docker image
-names the version in its `FROM` line, so change the two together.
+names the version in its `FROM` line, and `@types/node` in both package files describes its major
+version, so change them together; Dependabot leaves those major versions alone.
 
 ```sh
 git clone https://github.com/viell-dev/slop-html-page-viewer.git
@@ -67,6 +68,11 @@ reproduces a known defect and names its issue; remove the marker with the fix. N
 or focused with `.skip` or `.only`. `test/consistency.test.ts` checks that the versions, changelog,
 release notes, the README's settings, labels, CI jobs, end-to-end suites, and documents' links
 agree.
+
+The stand-ins need changes for jsdom 31, whose style engine and page loading differ, and for the
+`parse5` 8.1 that it brings, which escapes `<` and `>` in attributes
+([#233](https://github.com/viell-dev/slop-html-page-viewer/issues/233)). Until then, Dependabot
+leaves out jsdom 31; remove that rule from `.github/dependabot.yml` with those changes.
 
 `npm run test:stress` runs the `test/*.stress.ts` files the same way: tests on pages at the sizes
 that once broke the plugin, which take seconds each, so `npm test` leaves them out. Run it after
@@ -219,6 +225,14 @@ includes ESLint 10 in its own range, SDL's together with its `eslint-plugin-reac
 `npm ls --all` and `npm run lint` still pass. Until then, check any rule of theirs that a linter
 update turns on: some of `eslint-plugin-import`'s and `eslint-plugin-react`'s other rules fail under
 ESLint 10.
+
+The root package uses TypeScript 6.0, because `typescript-eslint` supports TypeScript below 6.1
+only, and TypeScript 7's package has no compiler API for its parser
+([#232](https://github.com/viell-dev/slop-html-page-viewer/issues/232)). Dependabot leaves out
+TypeScript 6.1 and later there. Remove that rule from `.github/dependabot.yml` once the
+`typescript-eslint` that the linter resolves includes TypeScript 7 in its peer range, and check that
+`npx tsc --noEmit` and `npm run lint` still pass. The end-to-end tools are not linted, and their
+`tsc` check can use TypeScript 7.
 
 ## Branches
 
