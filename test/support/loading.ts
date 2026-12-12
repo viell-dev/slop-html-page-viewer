@@ -1,18 +1,29 @@
 /**
- * Has a page of a jsdom window read as one that has its text but has not
- * loaded, as the view sees a frame's page in Chromium long before its images
- * load. jsdom loads a page by itself, a moment after it is made, sooner or
- * later than the view looks (#233), so this waits for that, and the test
- * fires the page's `load` when it chooses.
+ * Sets a page of a jsdom window back to `loading`, as one whose text is still
+ * arriving, or to `interactive`, as one that has its text but has not
+ * loaded: as the view meets a frame's page in Chromium, long before its
+ * images load. jsdom parses and loads a page by itself, a moment after it is
+ * made, sooner or later than the view looks (#233), so this waits for that
+ * first. The test then moves the page on with `finishParsing` and
+ * `finishLoading`.
  */
-export async function stillLoading(page: Document): Promise<void> {
+export async function rewindLoading(
+  page: Document,
+  readyState: "loading" | "interactive",
+): Promise<void> {
   const win = page.defaultView!;
   if (page.readyState !== "complete")
     await new Promise((resolve) => win.addEventListener("load", resolve, { once: true }));
-  Object.defineProperty(page, "readyState", { configurable: true, value: "interactive" });
+  Object.defineProperty(page, "readyState", { configurable: true, value: readyState });
 }
 
-/** Fires the `load` of a page that `stillLoading` held back. */
+/** Gives a page that `rewindLoading` set back its text: it fires `DOMContentLoaded`. */
+export function finishParsing(page: Document): void {
+  Object.defineProperty(page, "readyState", { configurable: true, value: "interactive" });
+  page.dispatchEvent(new page.defaultView!.Event("DOMContentLoaded", { bubbles: true }));
+}
+
+/** Loads a page that `rewindLoading` set back: its window fires `load`. */
 export function finishLoading(page: Document): void {
   const win = page.defaultView!;
   Object.defineProperty(page, "readyState", { configurable: true, value: "complete" });

@@ -1609,15 +1609,16 @@ describe("what preparing adds to the page's own markup (#184)", () => {
   });
 
   it("counts an attribute as it grows in either Chromium, where it gains or loses characters that only one escapes", async () => {
-    // Chromium 150, like jsdom, writes `<` and `>` in an attribute as
-    // references, three characters longer, and Chromium 114 as they are.
+    // Chromium 150 writes `<` and `>` in an attribute as references, three
+    // characters longer, and Chromium 114 as they are. Each length is counted
+    // from the markup, whichever way jsdom writes them.
     const inValues = (html: string, pattern: RegExp) =>
       [...html.matchAll(/="([^"]*)"/g)].reduce(
         (sum, [, value]) => sum + value.split(pattern).length - 1,
         0,
       );
-    const grownIn150 = (html: string) => 3 * inValues(html, /[<>]/);
-    const lengthIn114 = (copy: string) => copy.length - 3 * inValues(copy, /&[lg]t;/);
+    const in114 = (html: string) => html.length - 3 * inValues(html, /&[lg]t;/);
+    const in150 = (html: string) => html.length + 3 * inValues(html, /[<>]/);
     const full = { "Saved/full.css": `/*${"x".repeat(LIMIT - 4)}*/` };
     const link = '<link rel="stylesheet" href="full.css">';
     const late = '<base href="sub/">';
@@ -1639,10 +1640,11 @@ describe("what preparing adds to the page's own markup (#184)", () => {
         exists: (path) => path === "Found/c" || path === "Saved/full.css",
         locate: (linktext) => (linktext === "c" ? "Found/c" : null),
       });
-      const most = html.length + LIMIT + 1_000;
-      const old = lengthIn114(copy);
-      assert.ok(old <= most, `${what} in 114: ${old}`);
-      assert.ok(copy.length <= most + grownIn150(html), `${what} in 150: ${copy.length}`);
+      // At most the limit, and a little, more than the page as each writes it.
+      const length114 = in114(copy);
+      assert.ok(length114 <= in114(html) + LIMIT + 1_000, `${what} in 114: ${length114}`);
+      const length150 = in150(copy);
+      assert.ok(length150 <= in150(html) + LIMIT + 1_000, `${what} in 150: ${length150}`);
       assert.ok(copy.includes("%3C%3C") || copy.includes("xxx"), `${what} took the limit`);
     }
   });

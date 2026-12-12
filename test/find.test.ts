@@ -106,8 +106,9 @@ describe("finding text in a page", () => {
   });
 
   /**
-   * A page with a window of its own, which computes its styles, as a page in
-   * Obsidian's frame. A window computes the styles of its own document only.
+   * A page with a window of its own, as a page in Obsidian's frame has. A
+   * document from DOMParser has no window, and so no computed styles, in
+   * jsdom as in Chromium.
    */
   function styled(html: string): Document {
     return new JSDOM(html).window.document;

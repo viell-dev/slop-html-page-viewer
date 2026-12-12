@@ -14,7 +14,7 @@ import {
   watchReader,
 } from "../src/scrolling";
 import { ScrollFollower, type SideName } from "../src/split";
-import { stillLoading } from "./support/loading";
+import { rewindLoading } from "./support/loading";
 import { resizeObservers } from "./support/observers";
 
 /**
@@ -226,7 +226,7 @@ function narrower(page: string): string {
 async function loadingPage(): Promise<{ doc: Document; scrolls: number[] }> {
   const doc = laidOut(PAGE, 0);
   const win = doc.defaultView!;
-  await stillLoading(doc);
+  await rewindLoading(doc, "interactive");
   const scrolls: number[] = [];
   win.scrollTo = ((options: ScrollToOptions) => {
     scrolls.push(options.top ?? Number.NaN);
@@ -428,7 +428,7 @@ describe("showing the frame's next document after a move (#126, #157)", () => {
   async function nextDocument() {
     const doc = laidOut(PAGE, 0);
     const win = doc.defaultView!;
-    await stillLoading(doc);
+    await rewindLoading(doc, "interactive");
     let scrollY = 0;
     Object.defineProperty(win, "scrollY", { configurable: true, get: () => scrollY });
     Object.defineProperty(win.Element.prototype, "getBoundingClientRect", {
