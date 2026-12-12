@@ -1609,11 +1609,15 @@ describe("what preparing adds to the page's own markup (#184)", () => {
   });
 
   it("counts an attribute as it grows in either Chromium, where it gains or loses characters that only one escapes", async () => {
-    // Chromium 114, like jsdom, writes `<` and `>` in an attribute as they
-    // are, and Chromium 150 as references.
-    const angles = (text: string) => text.split(/[<>]/).length - 1;
-    const written150 = (html: string) =>
-      [...html.matchAll(/="([^"]*)"/g)].reduce((sum, [, value]) => sum + 3 * angles(value), 0);
+    // Chromium 150, like jsdom, writes `<` and `>` in an attribute as
+    // references, three characters longer, and Chromium 114 as they are.
+    const inValues = (html: string, pattern: RegExp) =>
+      [...html.matchAll(/="([^"]*)"/g)].reduce(
+        (sum, [, value]) => sum + value.split(pattern).length - 1,
+        0,
+      );
+    const grownIn150 = (html: string) => 3 * inValues(html, /[<>]/);
+    const lengthIn114 = (copy: string) => copy.length - 3 * inValues(copy, /&[lg]t;/);
     const full = { "Saved/full.css": `/*${"x".repeat(LIMIT - 4)}*/` };
     const link = '<link rel="stylesheet" href="full.css">';
     const late = '<base href="sub/">';
@@ -1636,9 +1640,9 @@ describe("what preparing adds to the page's own markup (#184)", () => {
         locate: (linktext) => (linktext === "c" ? "Found/c" : null),
       });
       const most = html.length + LIMIT + 1_000;
-      assert.ok(copy.length <= most, `${what} in 114: ${copy.length}`);
-      const modern = copy.length + written150(copy);
-      assert.ok(modern <= most + written150(html), `${what} in 150: ${modern}`);
+      const old = lengthIn114(copy);
+      assert.ok(old <= most, `${what} in 114: ${old}`);
+      assert.ok(copy.length <= most + grownIn150(html), `${what} in 150: ${copy.length}`);
       assert.ok(copy.includes("%3C%3C") || copy.includes("xxx"), `${what} took the limit`);
     }
   });

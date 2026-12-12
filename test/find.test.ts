@@ -105,11 +105,12 @@ describe("finding text in a page", () => {
     ]);
   });
 
-  /** A page whose computed styles the window can read, as a page in Obsidian's frame. */
+  /**
+   * A page with a window of its own, which computes its styles, as a page in
+   * Obsidian's frame. A window computes the styles of its own document only.
+   */
   function styled(html: string): Document {
-    const doc = parse(html);
-    Object.defineProperty(doc, "defaultView", { value: window });
-    return doc;
+    return new JSDOM(html).window.document;
   }
 
   it("uses computed styles when checkVisibility is unavailable", () => {

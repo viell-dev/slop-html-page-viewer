@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import HtmlPageViewerPlugin from "../../src/main";
+import { finishLoading, stillLoading } from "./loading";
 import { App, Plugin, TFile, WorkspaceLeaf } from "./obsidian";
 
 export const VIEW_TYPE = "html-page-viewer";
@@ -92,6 +93,8 @@ export function frame(view: HtmlView): HTMLIFrameElement | null {
  * frame fires `load`. Only a page with scripts off has Obsidian's origin, so
  * that the view can reach it. `prepare` gets the document before the frame
  * shows it, as to lay it out.
+ * The view sees the page while it still loads, and the page's window fires
+ * `load` once the view has.
  */
 export async function loadFrame(
   view: HtmlView,
@@ -101,10 +104,13 @@ export async function loadFrame(
   const iframe = frame(view);
   assert.ok(iframe?.srcdoc, "the view shows a frame with its copy");
   const page = new JSDOM(iframe.srcdoc, { url: "about:srcdoc" }).window.document;
+  await stillLoading(page);
   prepare?.(page);
   Object.defineProperty(iframe, "contentDocument", { configurable: true, get: () => page });
   if (!Object.hasOwn(iframe, "clientHeight")) layOutFrame(iframe, 600);
   iframe.dispatchEvent(new window.Event("load"));
+  await settle();
+  finishLoading(page);
   await settle();
   return page;
 }
