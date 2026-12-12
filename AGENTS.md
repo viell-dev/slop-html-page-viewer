@@ -160,6 +160,14 @@ of GitHub configuration. Keep them and GitHub in sync; run `npm run check:github
 and during maintenance. The check needs the GitHub CLI signed in as a repository administrator,
 so it runs outside CI.
 
+Dependabot's version updates, the weekly ones that `.github/dependabot.yml` configures, are on
+through **Dependabot version updates** under the repository's **Settings → Advanced Security**.
+GitHub leaves them off on a fork until someone enables them there, and its settings API does not
+show that setting, so the check cannot see it
+([#228](https://github.com/viell-dev/slop-html-page-viewer/issues/228)). A weekly run appears among
+the Dependabot runs without a package name, such as `npm_and_yarn in /.`; if none has run for over a
+week, check that setting.
+
 Required checks bind to workflow job names and the GitHub Actions app identity; renaming a job
 requires a matching ruleset update. The tests in Obsidian remain required because they test the
 real host. Zero required approvals is deliberate for a single-account, agent-maintained
