@@ -17,7 +17,10 @@ export async function rewindLoading(
   Object.defineProperty(page, "readyState", { configurable: true, value: readyState });
 }
 
-/** Gives a page that `rewindLoading` set back its text: it fires `DOMContentLoaded`. */
+/**
+ * Finishes parsing a page that `rewindLoading` set back to `loading`: it
+ * fires `DOMContentLoaded`.
+ */
 export function finishParsing(page: Document): void {
   Object.defineProperty(page, "readyState", { configurable: true, value: "interactive" });
   page.dispatchEvent(new page.defaultView!.Event("DOMContentLoaded", { bubbles: true }));
