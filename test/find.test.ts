@@ -105,11 +105,13 @@ describe("finding text in a page", () => {
     ]);
   });
 
-  /** A page whose computed styles the window can read, as a page in Obsidian's frame. */
+  /**
+   * A page with a window of its own, as a page in Obsidian's frame has. A
+   * document from DOMParser has no window, and so no computed styles, in
+   * jsdom as in Chromium.
+   */
   function styled(html: string): Document {
-    const doc = parse(html);
-    Object.defineProperty(doc, "defaultView", { value: window });
-    return doc;
+    return new JSDOM(html).window.document;
   }
 
   it("uses computed styles when checkVisibility is unavailable", () => {

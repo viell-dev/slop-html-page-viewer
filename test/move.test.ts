@@ -14,6 +14,7 @@ import {
   watchReader,
 } from "../src/scrolling";
 import { ScrollFollower, type SideName } from "../src/split";
+import { rewindLoading } from "./support/loading";
 import { resizeObservers } from "./support/observers";
 
 /**
@@ -225,10 +226,7 @@ function narrower(page: string): string {
 async function loadingPage(): Promise<{ doc: Document; scrolls: number[] }> {
   const doc = laidOut(PAGE, 0);
   const win = doc.defaultView!;
-  // jsdom loads the page by itself, a moment after it is made.
-  if (doc.readyState !== "complete")
-    await new Promise((resolve) => win.addEventListener("load", resolve, { once: true }));
-  Object.defineProperty(doc, "readyState", { configurable: true, value: "interactive" });
+  await rewindLoading(doc, "interactive");
   const scrolls: number[] = [];
   win.scrollTo = ((options: ScrollToOptions) => {
     scrolls.push(options.top ?? Number.NaN);
@@ -430,9 +428,7 @@ describe("showing the frame's next document after a move (#126, #157)", () => {
   async function nextDocument() {
     const doc = laidOut(PAGE, 0);
     const win = doc.defaultView!;
-    if (doc.readyState !== "complete")
-      await new Promise((resolve) => win.addEventListener("load", resolve, { once: true }));
-    Object.defineProperty(doc, "readyState", { configurable: true, value: "interactive" });
+    await rewindLoading(doc, "interactive");
     let scrollY = 0;
     Object.defineProperty(win, "scrollY", { configurable: true, get: () => scrollY });
     Object.defineProperty(win.Element.prototype, "getBoundingClientRect", {

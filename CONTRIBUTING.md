@@ -69,11 +69,6 @@ or focused with `.skip` or `.only`. `test/consistency.test.ts` checks that the v
 release notes, the README's settings, labels, CI jobs, end-to-end suites, and documents' links
 agree.
 
-The stand-ins need changes for jsdom 31, whose style engine and page loading differ, and for the
-`parse5` 8.1 that it brings, which escapes `<` and `>` in attributes
-([#233](https://github.com/viell-dev/slop-html-page-viewer/issues/233)). Until then, Dependabot
-leaves out jsdom 31; remove that rule from `.github/dependabot.yml` with those changes.
-
 `npm run test:stress` runs the `test/*.stress.ts` files the same way: tests on pages at the sizes
 that once broke the plugin, which take seconds each, so `npm test` leaves them out. Run it after
 changing how pages are prepared; CI runs it with `npm test`.
