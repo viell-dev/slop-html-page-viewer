@@ -2,11 +2,12 @@
   --html-page-viewer-border: var(--background-modifier-border);
   --html-page-viewer-muted: var(--text-muted);
   --html-page-viewer-code: var(--font-monospace);
-  --html-page-viewer-tag: #ff4f9a;
-  --html-page-viewer-attr: #59c8ff;
-  --html-page-viewer-string: #e6d85c;
-  --html-page-viewer-comment: #8f8f8f;
-  --html-page-viewer-punctuation: #b6b6b6;
+  /* Syntax colours come from the theme, like code blocks. */
+  --html-page-viewer-tag: var(--code-tag);
+  --html-page-viewer-attr: var(--code-property);
+  --html-page-viewer-string: var(--code-string);
+  --html-page-viewer-comment: var(--code-comment);
+  --html-page-viewer-punctuation: var(--code-punctuation);
   display: flex;
   flex-direction: column;
   height: 100%;

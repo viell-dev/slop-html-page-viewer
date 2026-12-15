@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- The source view takes its syntax colours from the theme (Obsidian's `--code-*` variables) instead of fixed colours, so it follows the theme and light/dark.
+
 ## 0.1.6 - 2026-11-18
 
 - Prevent stale refreshes and inherited save paths from overwriting HTML files.
