@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.7] - 2026-12-15
 
 - The source view takes its syntax colours from the theme (Obsidian's `--code-*` variables) instead of fixed colours, so it follows the theme and light/dark.
 
