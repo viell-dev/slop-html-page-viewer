@@ -17,6 +17,9 @@
     "wdio-obsidian-service": "3.5.0"
   },
   "overrides": {
+    "cheerio": {
+      "parse5": "8.1.1"
+    },
     "cheerio-select": {
       "css-what": "8.1.0"
     },

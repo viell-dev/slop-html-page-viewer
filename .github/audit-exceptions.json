@@ -1,1 +1,16 @@
-[]
+[
+  {
+    "advisory": "GHSA-42h4-gpjh-8xhf",
+    "dependency": "domutils",
+    "packages": ["test/e2e"],
+    "reason": "removeSubsets() is slow only on many nodes from deeply nested or very wide documents. Only WebdriverIO's cheerio uses domutils, and only its getHTML in a BiDi session loads cheerio; no test calls it. cheerio 1.2.0, the latest release, does not work with a fixed domutils.",
+    "issue": "https://github.com/viell-dev/slop-html-page-viewer/issues/241"
+  },
+  {
+    "advisory": "GHSA-67qx-9g9r-35qr",
+    "dependency": "domutils",
+    "packages": ["test/e2e"],
+    "reason": "getFeed() multiplies media objects only for a crafted feed. Only WebdriverIO's cheerio uses domutils, and only its getHTML in a BiDi session loads cheerio; no test calls it, and none reads a feed. cheerio 1.2.0, the latest release, does not work with a fixed domutils.",
+    "issue": "https://github.com/viell-dev/slop-html-page-viewer/issues/241"
+  }
+]

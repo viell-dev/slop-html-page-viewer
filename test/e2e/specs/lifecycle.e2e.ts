@@ -324,6 +324,9 @@ describe("The plugin's lifecycle in Obsidian (#98)", function () {
     // Obsidian restores the tab that showed the page, in the viewer.
     expect(await activeFile()).toEqual({ path: PAGE, type: VIEW_TYPE });
     await waitForPage();
+    // While it starts, Obsidian covers its window with a picture of the last
+    // one, which can outlast the page's loading (#244).
+    await browser.$("#startup-snapshot").waitForExist({ reverse: true });
     expect(await framePixels(GREEN)).toBeGreaterThanOrEqual(IMAGE_PIXELS * 0.9);
     expect(await savedSettings(sameSettings)).toEqual(SETTINGS);
   });
