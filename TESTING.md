@@ -65,7 +65,8 @@ without it. It packages the build with `node scripts/release.ts package`, under 
 version and under the earlier version `0.0.0-lifecycle`, and unzips each zip with Info-ZIP's
 `unzip`. It installs the earlier one in the vault's plugins folder and turns it on, saves settings
 that differ from the defaults, and turns the plugin off and on. It then replaces its files with the
-candidate's, turns it off and on, and restarts Obsidian. At each step it checks the version that
+candidate's, turns it off and on, and restarts Obsidian, waiting for the picture of its last window
+to go, which covers the page while Obsidian starts. At each step it checks the version that
 runs, the settings, which extensions the viewer holds, and a page in the viewer. At the end it
 checks that the page file's bytes and modification time are unchanged. It takes about ten seconds
 on each host, so it runs with the rest in the required `e2e` job: on every pull request, weekly,
@@ -624,10 +625,10 @@ its breakages and of the behavior before it.
   overwritten with another's contents (#90).
 - The view as 0.5.2 has it, where Obsidian's reload of a changed file that finishes after another
   file opened in the tab shows the first file's contents under the second file's name:
-  `refresh.test.ts`, whose stand-in reloads a changed file as Obsidian does, and `read-only.e2e.ts`
-  (#115).
-- Leaving out the view's own read of its file: both of `read-only.e2e.ts`'s tests of Obsidian's
-  reload (#115).
+  `refresh.test.ts`, whose stand-in reloads a changed file as Obsidian does up to 1.15.1, and
+  `read-only.e2e.ts` on those versions; 1.16.2 no longer passes the first file's contents on (#115).
+- Leaving out the view's own read of its file: `read-only.e2e.ts`'s test of a change on disk, and up
+  to 1.15.1 also its test of a reload that finishes after another file opened (#115).
 - Keeping the viewer's extensions registered after the plugin unloads, or ignoring the saved
   settings when it loads: `lifecycle.e2e.ts` on 1.5.3 (#98).
 
