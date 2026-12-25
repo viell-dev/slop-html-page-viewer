@@ -152,6 +152,9 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
   HTML keeps in a URL, names the file that a click on it opens, whose name has that space, instead
   of a file without it. A click hands Obsidian's link resolution the reference with only the ASCII
   whitespace at its ends removed, as the tooltip uses it (#199).
+- The source view takes its syntax colors from Obsidian's theme, the ones that code blocks use,
+  instead of fixed colors chosen for a dark background, which were hard to read in a light theme
+  (#243).
 
 ## [0.6.0](.github/release-notes/0.6.0.md) - 2026-11-18
 
@@ -277,6 +280,10 @@ The release candidate of 0.2.0, with the same plugin.
 [HTML Page Viewer](https://github.com/viggomeesters/obsidian-html-page-viewer)'s releases, as
 upstream recorded them. The fork's releases take their changes from upstream's `main` as it syncs,
 not by version.
+
+### 0.1.7 - 2026-12-15
+
+- The source view takes its syntax colours from the theme (Obsidian's `--code-*` variables) instead of fixed colours, so it follows the theme and light/dark.
 
 ### 0.1.6 - 2026-11-18
 
