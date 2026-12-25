@@ -42,7 +42,10 @@ Track its defects, offered changes, and maintainer responses through
   and `src/source.ts`. Move entries that upstream adds to `CHANGELOG.md` under its **Upstream
   releases** section, and add their versions to `versions.json`. Leave out the records of upstream's
   own release verification, such as `docs/obsidian-1.15.1.md` and the screenshot it shows: they
-  describe upstream's builds, not the fork's.
+  describe upstream's builds, not the fork's. Leave out its maintainer's tools too, and keep
+  `esbuild.config.mjs`, which upstream replaced with `scripts/build.mjs`: `.githooks/`, that build
+  script, `scripts/check.sh`, `scripts/check-obsidian.sh`, and `scripts/release-local.sh` follow
+  upstream's own release procedure, and the fork has its own checks, build, and release workflow.
 
 ## Branches and merging
 

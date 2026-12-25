@@ -94,6 +94,65 @@ async function frameIsMarked(): Promise<boolean> {
   );
 }
 
+/** The theme's variable for each kind of token in the source view, as in code blocks. */
+const SYNTAX = {
+  tag: "--code-tag",
+  attr: "--code-property",
+  string: "--code-string",
+  comment: "--code-comment",
+  punctuation: "--code-punctuation",
+};
+
+interface SyntaxColors {
+  /** The colors that the active tab's source view shows, by kind of token. */
+  shown: Record<string, string | undefined>;
+  /** The theme's own; none for a variable that this Obsidian does not define. */
+  theme: Record<string, string | undefined>;
+}
+
+async function syntaxColors(): Promise<SyntaxColors> {
+  return browser.execute((syntax) => {
+    const shown: Record<string, string | undefined> = {};
+    const theme: Record<string, string | undefined> = {};
+    const probe = document.body.createDiv();
+    for (const [kind, variable] of Object.entries(syntax)) {
+      const token = document.querySelector(
+        `.workspace-leaf.mod-active .html-page-viewer__tok-${kind}`,
+      );
+      shown[kind] = token ? getComputedStyle(token).color : undefined;
+      probe.style.color = `var(${variable})`;
+      const defined = getComputedStyle(probe).getPropertyValue(variable) !== "";
+      theme[kind] = defined ? getComputedStyle(probe).color : undefined;
+    }
+    probe.remove();
+    return { shown, theme };
+  }, SYNTAX);
+}
+
+describe("The source view's colors in Obsidian", function () {
+  after(async function () {
+    await clickToolbarButton("Rendered");
+    await setDark(false);
+  });
+
+  it("are the theme's own for code, dark and light", async function () {
+    await setDark(true);
+    await openInActiveTab("Saved/Shadow late.html");
+    await clickToolbarButton("Source");
+    await browser.$(".workspace-leaf.mod-active .html-page-viewer__tok-comment").waitForExist();
+    const dark = await syntaxColors();
+    await saveScreenshot("source-dark");
+    await setDark(false);
+    const light = await syntaxColors();
+    await saveScreenshot("source-light");
+    for (const { shown, theme } of [dark, light]) {
+      expect(Object.values(theme)).not.toContain(undefined);
+      expect(shown).toEqual(theme);
+    }
+    expect(light.shown).not.toEqual(dark.shown);
+  });
+});
+
 describe("The reading style in Obsidian", function () {
   after(async function () {
     await setDark(false);
