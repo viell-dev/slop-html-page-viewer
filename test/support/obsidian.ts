@@ -491,8 +491,9 @@ export abstract class TextFileView {
   /**
    * Reads a file and gives the view its contents, as Obsidian 1.5.3 and 1.15.1
    * do for a file that opens and for a file that changed. Neither checks after
-   * the read that the view still shows `file` (#115). For a change, Obsidian
-   * also merges the view's own unsaved edits, which this viewer never has.
+   * the read that the view still shows `file` (#115), as 1.16.2 does. For a
+   * change, Obsidian also merges the view's own unsaved edits, which this
+   * viewer never has.
    */
   async loadFileInternal(file: TFile, clear: boolean): Promise<void> {
     const data = await this.app.vault.read(file);

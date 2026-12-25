@@ -262,8 +262,13 @@ describe("The viewer never writes the files it shows", function () {
     await waitForPage();
     await markFrame();
     await release({ data: "<p>first, changed on disk</p>" });
-    // The view reads the file that it shows again, and shows it in a new frame.
-    await waitForNewFrame("the view's own read");
+    // Up to 1.15.1, Obsidian hands the view what it read, and the view reads
+    // the file that it shows again, and shows it in a new frame. Obsidian
+    // 1.16.2 drops what it read itself, as the tab has left that file (#244).
+    const dropped = await browser.executeObsidian(({ obsidian }) =>
+      obsidian.requireApiVersion("1.16.2"),
+    );
+    if (!dropped) await waitForNewFrame("the view's own read");
     const view = await shown();
 
     await openInActiveTab("Notes/Topic.md");

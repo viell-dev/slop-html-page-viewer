@@ -170,10 +170,11 @@ The dependency audit, `npm run check:audit` for the root package and
 unless [`.github/audit-exceptions.json`](.github/audit-exceptions.json) lists it for the affected
 dependency and that package directory. It also fails on a severity that npm does not define and on
 a report that it cannot fully read. Moderate, low, and informational advisories are listed but do
-not fail it. An exception is only for an advisory that no release fixes yet and that cannot affect
-the project. It links an issue that shows why and says when to remove it, and the pinned
-dependency overview ([#2](https://github.com/viell-dev/slop-html-page-viewer/issues/2)) lists that
-issue. The audit fails on an exception that it no longer needs, so that the entry goes: when a
+not fail it. An exception is only for an advisory that cannot affect the project and that has no
+working fix yet: no release fixes it, or tests show that the packages that need the dependency break
+with every release that does. It links an issue that shows both and says when to remove it, and the
+pinned dependency overview ([#2](https://github.com/viell-dev/slop-html-page-viewer/issues/2)) lists
+that issue. The audit fails on an exception that it no longer needs, so that the entry goes: when a
 lockfile update adopts a fix, that update fails until it also removes the entry, and when GitHub
 withdraws, downgrades, or narrows the advisory, every branch fails until the entry is removed.
 
@@ -208,8 +209,12 @@ and `minimatch` 11.0.10 or later, respectively. Remove the `readdir-glob` overri
 archive tools resolve `minimatch` 11.0.10 or later on that path, and the `wdio-obsidian-service`
 override once that service's range resolves `tar` 8.0.2 or later. For
 [#225](https://github.com/viell-dev/slop-html-page-viewer/issues/225), remove the `cheerio-select`
-override once its range and `css-select`'s resolve `css-what` 8.1.0 or later. Rerun the corresponding
-audit and consumer checks when removing each override.
+override once its range and `css-select`'s resolve `css-what` 8.1.0 or later. For
+[#241](https://github.com/viell-dev/slop-html-page-viewer/issues/241), remove the `cheerio` override
+once `cheerio`'s range and those of its `parse5` tools resolve `parse5` 8.1.1 or later. Do not
+override `domutils` to 4.x under `cheerio` 1.2.0: the audit passes, but `cheerio` breaks. Its audit
+exceptions go once `cheerio` and `cheerio-select` have releases that take `domutils` 4.1.0 or later.
+Rerun the corresponding audit and consumer checks when removing each override.
 
 The root `eslint` overrides under `@microsoft/eslint-plugin-sdl` and `eslint-plugin-import` are for
 compatibility, not an advisory ([#221](https://github.com/viell-dev/slop-html-page-viewer/issues/221)).

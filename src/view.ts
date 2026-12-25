@@ -278,10 +278,10 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
   setViewData(data: string, clear: boolean): void {
     if (!clear) {
       // Obsidian read the view's file again because the vault reported a
-      // change. It passes on what it read without checking that the view
-      // still shows that file, and another file can have opened in the tab
-      // during the read (#115). The view keeps what it shows, and reads the
-      // file that it shows itself.
+      // change. Up to 1.15.1, it passes on what it read without checking that
+      // the view still shows that file, and another file can have opened in
+      // the tab during the read (#115). The view keeps what it shows, and
+      // reads the file that it shows itself.
       this.data = this.shownData;
       const file = this.file;
       if (file) void this.readFile(file);
@@ -312,9 +312,9 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
    * in the tab, when the view closes or the tab shows another view, when
    * Obsidian quits, and after `requestSave`. A refresh changes the view's data
    * without Obsidian knowing, so any of those would write it (#90). In
-   * Obsidian 1.5.3 and 1.15.1, all of them go through `save`, which therefore
-   * does nothing; `requestSave` does nothing either, so that Obsidian never
-   * takes the view for changed. After Obsidian's reload of a changed file
+   * Obsidian 1.5.3, 1.15.1, and 1.16.2, all of them go through `save`, which
+   * therefore does nothing; `requestSave` does nothing either, so that Obsidian
+   * never takes the view for changed. After 1.15.1's reload of a changed file
    * that ends once another file has opened in the tab (#115), what Obsidian
    * records as last read from the second file is the first file's contents,
    * so a save would also compare with the wrong file's contents.
