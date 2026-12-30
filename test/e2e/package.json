@@ -25,13 +25,13 @@
     },
     "mocha": {
       "glob": "14.0.6",
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.25"
     },
     "readdir-glob": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.25"
     },
     "wdio-obsidian-service": {
-      "tar": "8.0.2"
+      "tar": "8.2.1"
     }
   }
 }
