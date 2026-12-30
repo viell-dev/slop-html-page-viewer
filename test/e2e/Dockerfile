@@ -5,7 +5,7 @@
 # of the plugin. It never holds Obsidian: Obsidian's terms do not allow
 # redistributing it, so the tests download it into the volume mounted at /cache.
 # Its Node.js major version is the one in `.nvmrc`; change the two together.
-FROM node:24-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends \
