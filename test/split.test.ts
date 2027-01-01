@@ -8,7 +8,7 @@ import {
   lineAtTop,
   lineForPageTop,
   linePlacing,
-  onFirstResize,
+  onResizes,
   pageTopForLine,
   remeasured,
   ScrollFollower,
@@ -1082,7 +1082,7 @@ function sized(element: HTMLElement, size: { width: number; height: number }): v
   });
 }
 
-describe("the first resize of an element (#165)", () => {
+describe("the resizes of an element soon after a move (#165, #260)", () => {
   function observed() {
     const { win, observers, report } = observingWindow();
     const element = win.document.createElement("pre");
@@ -1092,14 +1092,14 @@ describe("the first resize of an element (#165)", () => {
     return { win, element, size, observers, report };
   }
 
-  it("is noticed once, by an observer of the element's own window, from its size at the start", () => {
+  it("are each noticed, by one observer of the element's own window, from its size at the start", () => {
     const { win, element, size, observers, report } = observed();
     // The plugin's own window, whose rendering does not report the sizes of
     // another window's elements.
     const own = resizeObservers(globalThis as unknown as Window);
     try {
       let calls = 0;
-      onFirstResize(element, () => (calls += 1), new AbortController().signal, 10_000);
+      onResizes(element, () => (calls += 1), new AbortController().signal, 10_000);
       assert.equal(own.observers.length, 0);
       assert.equal(observers.length, 1);
       assert.deepEqual(observers[0].observed, [element]);
@@ -1109,21 +1109,28 @@ describe("the first resize of an element (#165)", () => {
       size.height = 560;
       report();
       assert.equal(calls, 1);
-      assert.equal(observers[0].connected, false);
       size.width = 320;
       report();
-      assert.equal(calls, 1, "only the first change");
+      assert.equal(calls, 2, "a second change, of the width");
+      report();
+      assert.equal(calls, 2, "a report of no change");
+      size.width = 300;
+      size.height = 600;
+      report();
+      assert.equal(calls, 3, "back to its size at the start");
+      assert.equal(observers.length, 1);
+      assert.equal(observers[0].connected, true);
     } finally {
       delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
       (win as unknown as { close(): void }).close();
     }
   });
 
-  it("is noticed at the first report when the size has changed since the start", () => {
+  it("are noticed at the first report when the size has changed since the start", () => {
     const { win, element, size, report } = observed();
     try {
       let calls = 0;
-      onFirstResize(element, () => (calls += 1), new AbortController().signal, 10_000);
+      onResizes(element, () => (calls += 1), new AbortController().signal, 10_000);
       size.width = 320;
       report();
       assert.equal(calls, 1);
@@ -1132,32 +1139,32 @@ describe("the first resize of an element (#165)", () => {
     }
   });
 
-  it("is no longer watched for once its time has passed, or the signal aborts", async () => {
+  it("are no longer watched for once their time has passed, or the signal aborts", async () => {
     const { win, element, size, observers, report } = observed();
     try {
       let calls = 0;
-      onFirstResize(element, () => (calls += 1), new AbortController().signal, 20);
+      onResizes(element, () => (calls += 1), new AbortController().signal, 20);
       await new Promise((resolve) => setTimeout(resolve, 60));
       assert.equal(observers[0].connected, false);
 
       const showing = new AbortController();
-      onFirstResize(element, () => (calls += 1), showing.signal, 10_000);
+      onResizes(element, () => (calls += 1), showing.signal, 10_000);
       showing.abort();
       assert.equal(observers[1].connected, false);
       size.height = 560;
       report();
       assert.equal(calls, 0);
 
-      onFirstResize(element, () => (calls += 1), showing.signal, 10_000);
+      onResizes(element, () => (calls += 1), showing.signal, 10_000);
       assert.equal(observers.length, 2, "nothing is observed after the signal aborted");
     } finally {
       (win as unknown as { close(): void }).close();
     }
   });
 
-  it("is not watched for in a window without ResizeObserver", () => {
+  it("are not watched for in a window without ResizeObserver", () => {
     const element = document.createElement("pre");
-    assert.doesNotThrow(() => onFirstResize(element, () => {}, new AbortController().signal, 20));
+    assert.doesNotThrow(() => onResizes(element, () => {}, new AbortController().signal, 20));
   });
 });
 
@@ -1458,7 +1465,7 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       timers.push({ delay, run });
       return 0;
     }) as typeof popout.setTimeout;
-    popout.document.createElement("div").append(view.contentEl);
+    popout.document.body.append(view.contentEl);
     await moveFrame(view, { prepare: laidOutPage(page) });
     return {
       view,
@@ -1472,7 +1479,7 @@ describe("the split view after its tab moves to a new window (#165)", () => {
     };
   }
 
-  it("keeps the line that the source led from at the first resize of its lines, and the page follows it", async () => {
+  it("keeps the line that the source led from at a resize of its lines, and the page follows it", async () => {
     const moved = await movedToNewWindow();
     const { view, page, source, observers, report, frames } = moved;
     try {
@@ -1497,7 +1504,6 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       assert.deepEqual(source.scrolledTo, [136], "back at line 8");
       frames.run();
       assert.deepEqual(page.scrolledTo, [500, 400], "the page follows to paragraph 6");
-      assert.equal(lines[0].connected, false);
     } finally {
       moved.close();
     }
@@ -1505,7 +1511,7 @@ describe("the split view after its tab moves to a new window (#165)", () => {
 
   // Its lines take less room, and Chromium leaves the source at its new end,
   // above where it led from (#195).
-  it("keeps the line that the source led from at the first resize of its lines, where its end is short of that now", async () => {
+  it("keeps the line that the source led from at a resize of its lines, where its end is short of that now", async () => {
     const moved = await movedToNewWindow();
     const { view, page, source, report, frames } = moved;
     try {
@@ -1533,7 +1539,7 @@ describe("the split view after its tab moves to a new window (#165)", () => {
     }
   });
 
-  it("has the page lead again at the first resize of the source's lines when the page led last", async () => {
+  it("has the page lead again at a resize of the source's lines when the page led last", async () => {
     const moved = await movedToNewWindow();
     const { page, source, report, frames } = moved;
     try {
@@ -1552,7 +1558,7 @@ describe("the split view after its tab moves to a new window (#165)", () => {
     }
   });
 
-  it("has the source lead from where it is when it moved since it led, as scroll anchoring moves it", async () => {
+  it("keeps the line that the source led from at a resize of its lines, also where scroll anchoring moved it", async () => {
     const moved = await movedToNewWindow();
     const { page, source, report, frames } = moved;
     try {
@@ -1560,12 +1566,15 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       source.readerScrolls(150);
       frames.run();
       assert.deepEqual(page.scrolledTo, [500]);
-      // Chromium keeps line 8 at the source's top as the lines move.
+      // Chromium keeps a part of line 8 where it was as the lines move, and
+      // reports that in the next frame.
       source.lines.height = 18;
-      source.jump(136);
+      source.jump(145);
       report();
+      assert.deepEqual(source.scrolledTo, [136], "back at line 8's top");
+      source.readerScrolls(136);
       frames.run();
-      assert.deepEqual(source.scrolledTo, []);
+      assert.deepEqual(source.scrolledTo, [136]);
       assert.deepEqual(page.scrolledTo, [500], "the page is at line 8's paragraph already");
     } finally {
       moved.close();
@@ -1609,6 +1618,184 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       frames.run();
       assert.deepEqual(source.scrolledTo, [154], "line 9, by the lines' new tops");
       assert.deepEqual(page.scrolledTo, [500]);
+    } finally {
+      moved.close();
+    }
+  });
+
+  // As when the window manager resizes the new window, and Obsidian's styles
+  // arrive after that (#260).
+  it("keeps the line that the source led from at each resize of its lines, and the page follows it", async () => {
+    const moved = await movedToNewWindow();
+    const { page, source, report, frames } = moved;
+    try {
+      report();
+      // Line 8, paragraph 6's, at the source's top.
+      source.readerScrolls(150);
+      frames.run();
+      assert.deepEqual(page.scrolledTo, [500]);
+      for (const [height, paragraph, top, pageTop] of [
+        [40, 120, 290, 600],
+        [18, 80, 136, 400],
+        [30, 90, 220, 450],
+      ]) {
+        source.lines.height = height;
+        page.height = paragraph;
+        report();
+        assert.equal(source.scrolledTo.at(-1), top, `line 8, with lines ${height} pixels high`);
+        frames.run();
+        assert.equal(page.scrolledTo.at(-1), pageTop, "paragraph 6");
+      }
+      assert.deepEqual(source.scrolledTo, [290, 136, 220]);
+    } finally {
+      moved.close();
+    }
+  });
+
+  it("keeps the line that the source led from at a second resize that comes before the page has followed it", async () => {
+    const moved = await movedToNewWindow();
+    const { page, source, report, frames } = moved;
+    try {
+      report();
+      source.readerScrolls(150);
+      frames.run();
+      source.lines.height = 40;
+      report();
+      assert.deepEqual(source.scrolledTo, [290], "back at line 8");
+      // In the next frame, the lines are laid out anew once more, and Chromium
+      // reports the source's scroll before the size of its lines.
+      source.lines.height = 18;
+      source.readerScrolls(290);
+      report();
+      assert.deepEqual(source.scrolledTo, [290, 136], "back at line 8 again");
+      frames.run();
+      assert.deepEqual(page.scrolledTo, [500], "the page is at line 8's paragraph already");
+    } finally {
+      moved.close();
+    }
+  });
+
+  it("has the page lead again at each resize of the source's lines when the page led last", async () => {
+    const moved = await movedToNewWindow();
+    const { page, source, report, frames } = moved;
+    try {
+      report();
+      readerScrollsPage(page, 500);
+      frames.run();
+      assert.deepEqual(source.scrolledTo, [150]);
+      for (const height of [40, 18]) {
+        source.lines.height = height;
+        report();
+        frames.run();
+      }
+      assert.deepEqual(source.scrolledTo, [150, 290, 136], "the source follows to line 8 again");
+      assert.deepEqual(page.scrolledTo, []);
+    } finally {
+      moved.close();
+    }
+  });
+
+  // A narrower window wraps the page's text too, and Chromium's scroll
+  // anchoring then scrolls the page, which it reports in the next frame,
+  // before the page has followed the source.
+  it("keeps the source leading at a resize that scrolls the page too, unless the reader scrolls the page then", async () => {
+    for (const reader of [false, true]) {
+      const moved = await movedToNewWindow();
+      const { page, source, report, frames } = moved;
+      try {
+        report();
+        // Halfway through line 8, paragraph 6's.
+        source.readerScrolls(160);
+        frames.run();
+        assert.deepEqual(page.scrolledTo, [550]);
+        source.lines.height = 40;
+        page.height = 120;
+        page.scrollY = 650;
+        report();
+        assert.deepEqual(source.scrolledTo, [310], "halfway through line 8");
+        readerScrollsPage(page, reader ? 720 : 650);
+        frames.run();
+        if (reader) {
+          assert.deepEqual(source.scrolledTo, [310, 330], "line 9, paragraph 7's");
+          assert.deepEqual(page.scrolledTo, [550]);
+        } else {
+          assert.deepEqual(source.scrolledTo, [310]);
+          assert.deepEqual(page.scrolledTo, [550, 660], "halfway through paragraph 6");
+        }
+      } finally {
+        moved.close();
+      }
+    }
+  });
+
+  it("keeps the page leading at a resize where scroll anchoring moved the source", async () => {
+    const moved = await movedToNewWindow();
+    const { page, source, report, frames } = moved;
+    try {
+      report();
+      // Halfway through paragraph 6, on line 8.
+      readerScrollsPage(page, 550);
+      frames.run();
+      assert.deepEqual(source.scrolledTo, [160]);
+      source.lines.height = 40;
+      source.jump(300);
+      report();
+      source.readerScrolls(300);
+      frames.run();
+      assert.deepEqual(source.scrolledTo, [160, 310], "the source follows to line 8 again");
+      assert.deepEqual(page.scrolledTo, [], "the page stays");
+    } finally {
+      moved.close();
+    }
+  });
+
+  it("keeps the line that the reader scrolled the source to between two resizes", async () => {
+    const moved = await movedToNewWindow();
+    const { source, report, frames } = moved;
+    try {
+      report();
+      source.readerScrolls(150);
+      frames.run();
+      source.lines.height = 40;
+      report();
+      frames.run();
+      // Line 10.
+      source.readerScrolls(370);
+      frames.run();
+      source.lines.height = 18;
+      report();
+      assert.deepEqual(source.scrolledTo, [290, 172], "line 8, and then line 10");
+    } finally {
+      moved.close();
+    }
+  });
+
+  // In a new window, Obsidian 1.5.3 first lays the view out with no width,
+  // where no line can be told.
+  it("leaves the sides as they are while the source has no size, and keeps its line once it has", async () => {
+    const moved = await movedToNewWindow();
+    const { view, page, source, report, frames } = moved;
+    const element = view.contentEl.querySelector<HTMLElement>(".html-page-viewer__source")!;
+    try {
+      report();
+      source.readerScrolls(150);
+      frames.run();
+      for (const side of ["clientWidth", "clientHeight"] as const) {
+        const size = element[side];
+        Object.defineProperty(element, side, { configurable: true, value: 0 });
+        source.lines.height = 400;
+        report();
+        frames.run();
+        assert.deepEqual(source.scrolledTo, [], `with a ${side} of 0`);
+        assert.deepEqual(page.scrolledTo, [500]);
+        Object.defineProperty(element, side, { configurable: true, value: size });
+        source.lines.height = 20;
+        report();
+        frames.run();
+      }
+      source.lines.height = 18;
+      report();
+      assert.deepEqual(source.scrolledTo, [136], "line 8");
     } finally {
       moved.close();
     }

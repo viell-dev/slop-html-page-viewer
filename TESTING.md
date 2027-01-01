@@ -99,7 +99,7 @@ each result on versions that provide the search (Obsidian 1.13 and later).
 | The find bar shows its matches in the source again after its tab moves to another tab group or window, without scrolling (#162)                                                    | `find.test.ts`: another tab group, a new window, not the rendered page                                                                                                    | `move.e2e.ts`: another tab group and a new window, then Enter                                                                          |
 | The source stays where the find bar scrolls it, and goes back after a move that comes with a modifier key in it (#167)                                                             | `source.test.ts`: the find bar's scroll before Chromium reports it; modifier keys; `move.test.ts`                                                                         | `move.e2e.ts`: the find bar's scroll to the start; a modifier key in the task of the move                                              |
 | After its tab moves to another window, Enter cancels the find bar's delayed search; after a move out of a window that closes, the bar still searches (#175)                        | `find.test.ts`: Enter in a new window, also after typing before the move; typing after a move out of a window that closed                                                 | `move.e2e.ts`: typing and Enter in a new window; typing after the move back                                                            |
-| The split view's sides stay in step in a new window when Obsidian's styles arrive there after the view has followed the page (#165)                                                | `split.test.ts`: the first resize of the source's lines soon after a move to a new window; a source that led keeps its line; none in one window                           | `move.e2e.ts`: the new window's app.css held back until the view has followed the page or the reader                                   |
+| The split view's sides stay in step in a new window when its layout changes soon after the view has followed the page, as when Obsidian's styles arrive (#165, #260)               | `split.test.ts`: each resize of the source's lines soon after a move to a new window; a source that led keeps its line; none in one window                                | `move.e2e.ts`: the new window's app.css held back until the page or the reader is followed, also with the source narrowed twice        |
 | A tab that Obsidian shows again after hiding it keeps the place of a page that scrolls as a whole, and the split view's sides where they were, in step (#178)                      | `move.test.ts`: the frame's own observer; held while hidden, back when shown; `split.test.ts`: either order of reports, the side that led last, the reader, the find bar  | `move.e2e.ts`: rendered, split, wrapped lines, a long head, the reader, the find bar, a sidebar; the Source view and a column          |
 | Shown again after its pane changed width while hidden, a page shows the element at its top, and the split view's source the line at its top (#182)                                 | `move.test.ts`: measured once scrolling settles for 100 ms, out of date after a scroll or a layout change, not hidden, sideways; `split.test.ts`: the source's line       | `move.e2e.ts`: narrowed while hidden, rendered, split, sideways; Readable line length and narrowing while shown; hidden mid-scroll     |
 | A tab that showed for a moment shows the element at its page's top when it shows again soon after, at another width (#201)                                                         | `move.test.ts`: the brief show's settling ended in the frame that shows the tab again                                                                                     | `move.e2e.ts`: shown for a moment, its settling ended while hidden and as the tab shows again                                          |
@@ -683,16 +683,17 @@ without app.css. Each of these fails a unit test:
   bar was made in, and not cancelling it at the next key: `find.test.ts`.
 - In the split view: not putting the sides in step again, or doing so after every move or without
   recording the window; doing so without measuring the source or the page again, or without a side
-  leading again; not keeping the line of a source that led last, keeping it also after Chromium
-  scrolled the source or whatever led last, or not having the page follow it; a lead that waits
-  taken for none; the observer's signal that never aborts; and a time limit of 0 ms or an hour.
-  `split.test.ts`.
+  leading again; not keeping the line of a source that led last, keeping it whatever led last, or
+  not having the page follow it; either side leading by a scroll that Chromium's scroll anchoring
+  made; a lead that waits taken for none; the observer's signal that never aborts; and a time limit
+  of 0 ms or an hour. `split.test.ts`.
 - In the follower: the page leading again whatever led last; leading again while a side waits to
   lead; and the last leader recorded only when the other side moved, or had a target.
   `split.test.ts`.
-- Watching the first resize with an observer of the plugin's window, without a time limit, after
-  the signal or the first change, from the first report whatever its size, or by the height only;
-  and not measuring again when asked. `split.test.ts`.
+- Watching the resizes with an observer of the plugin's window, without a time limit, after the
+  signal, only the first of them, each against the size at the start, from the first report whatever
+  its size, or by the width or the height only; and not measuring again when asked. `split.test.ts`.
+- Putting the sides in step for a source with no width, or with no height. `split.test.ts`.
 
 A tab shown again (#178): the view before this change fails 11 of `move.e2e.ts`'s 14 tests of a tab
 that Obsidian shows again after hiding it; the reader's scroll to the page's top, the **Source**
@@ -1257,25 +1258,28 @@ on the web in `resources.e2e.ts`.
   `move.e2e.ts` has the find bar scroll and sends the layout change or the resize in one task. In a
   new window, Obsidian 1.5.3 lays the split view's source out before Obsidian's app.css arrives
   there, and in some moves the view puts the sides in step for that layout, whose lines then move
-  (#165). The view puts the sides in step again at the first size change of the source's lines
-  within 2 seconds of showing the page there. The page leads again, or, where the reader scrolled
-  the source last, the source keeps their line and the page follows it; a source that Chromium has
-  scrolled since, as scroll anchoring would, leads from where it is. So does a source that led
-  before the move, from the line that its kept place put it back at, and one that Chromium has left
-  at its end, short of where it led from, keeps its line; only `split.test.ts` tests the end (#195).
-  Styles that arrive later, and later changes of the layout, also a second one within the 2 seconds,
-  as when the window is resized before its styles arrive, leave the sides as they are until the next
-  scroll, the source up to some lines off
-  ([#260](https://github.com/viell-dev/slop-html-page-viewer/issues/260)). `move.e2e.ts` holds the
-  new window's app.css back until the view has followed the page, and then the reader's scroll of
-  the source, in every run. On 1.15.1 the source's lines have their height without app.css, so
-  holding it back moves nothing, and the test cannot show a drift there. In the test, the styles
-  mostly arrive more than 250 ms after the view measured the sides, when the view measures them
-  again by itself at the next scroll, so only `split.test.ts` holds that the view measures both
-  sides again at once, and only it holds the guards on keeping the source's line and the page's
-  following of it. A source that the reader scrolled to its start or its end in the fraction of a
-  second before the styles arrive leaves it: to its first line's top, 10 pixels down, or a line or
-  so above its end. The other tests of a move allow a line between the sides.
+  (#165). The view puts the sides in step again at each size change of the source's lines within 2
+  seconds of showing the page there, as the **Source** view does, so also when the window is resized
+  before or after its styles arrive (#260). The page leads again, or, where the source led last, the
+  source keeps the line that it showed and the page follows it: the reader's or the find bar's line,
+  or the one that its kept place put it back at after the move. It keeps that line, as far into it
+  as it was, also where Chromium has left it at its end, short of there, or its scroll anchoring has
+  kept another part of the line in place. Nor does the other side lead where scroll anchoring has
+  scrolled it. Only `split.test.ts` tests the end (#195) and the anchoring. Styles that arrive
+  later, and later changes of the layout, leave the sides as they are until the next scroll, the
+  source up to some lines off: 392 px with the source narrowed 2.3 s after the move, on 1.16.2.
+  `move.e2e.ts` holds the new window's app.css back until the view has followed the page, and then
+  the reader's scroll of the source, in every run. In one of its tests, the source also narrows
+  twice, once before app.css and once with it, which stands in for a resized window on both
+  versions. When such a test fails, its error lists the sizes that the source's lines and the window
+  took, and when. On 1.15.1 the source's lines have their height without app.css, so holding it back
+  moves nothing, and the test cannot show a drift there. In the test, the styles mostly arrive more
+  than 250 ms after the view measured the sides, when the view measures them again by itself at the
+  next scroll, so only `split.test.ts` holds that the view measures both sides again at once, and
+  only it holds the guards on keeping the source's line and the page's following of it. A source
+  that the reader scrolled to its start or its end in the fraction of a second before the styles
+  arrive leaves it: to its first line's top, 10 pixels down, or a line or so above its end. The
+  other tests of a move allow a line between the sides.
 - `move.e2e.ts` checks the find bar's matches after a move by the highlights that the source's
   window holds and the boxes of their ranges, not by the pixels painted (#162). `find.e2e.ts` checks
   what Chromium paints in a page.

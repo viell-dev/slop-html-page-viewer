@@ -376,8 +376,7 @@ export type SideName = "source" | "page";
  * makes it report a scroll of its own, which is passed over if the side is
  * still where it landed, which a page that snaps can make other than where it
  * was sent. A report that comes from somewhere else is a scroll of the
- * user's, made in the same frame, and the other side follows it. `follow` is
- * called once for each lead, so a mapping may record the lead it was given.
+ * user's, made in the same frame, and the other side follows it.
  */
 export class ScrollFollower {
   /** The side that waits to lead, until the next call of `schedule` runs. */
@@ -511,14 +510,17 @@ export function remeasured<T>(
 }
 
 /**
- * Calls `resized` once, at the first change of `element`'s size from its size
- * now, if it comes within `within` milliseconds and before `signal` aborts.
- * The observer and its time limit are made in the element's own window, whose
- * rendering reports the sizes of the element there: after the view's tab
- * moved to a new window, that is another window than the plugin's (#165). A
- * window without ResizeObserver, as jsdom is, calls nothing.
+ * Calls `resized` at each change of `element`'s size, from its size now, that
+ * comes within `within` milliseconds and before `signal` aborts. The observer
+ * and its time limit are made in the element's own window, whose rendering
+ * reports the sizes of the element there: after the view's tab moved to a new
+ * window, that is another window than the plugin's (#165). A new window can
+ * lay the view out more than once: Obsidian 1.5.3 first with no width, then at
+ * the window's width, and then with Obsidian's styles, and the window manager
+ * can resize the window meanwhile (#189, #260). A window without
+ * ResizeObserver, as jsdom is, calls nothing.
  */
-export function onFirstResize(
+export function onResizes(
   element: HTMLElement,
   resized: () => void,
   signal: AbortSignal,
@@ -526,13 +528,14 @@ export function onFirstResize(
 ): void {
   const win = element.ownerDocument.defaultView;
   if (!win?.ResizeObserver || signal.aborted) return;
-  const width = element.offsetWidth;
-  const height = element.offsetHeight;
+  let width = element.offsetWidth;
+  let height = element.offsetHeight;
   // The first report gives the size that the element has when it is first
   // observed, which can already differ from its size now.
   const observer = new win.ResizeObserver(() => {
     if (element.offsetWidth === width && element.offsetHeight === height) return;
-    stop();
+    width = element.offsetWidth;
+    height = element.offsetHeight;
     resized();
   });
   const timer = win.setTimeout(() => stop(), within);
@@ -543,36 +546,4 @@ export function onFirstResize(
   };
   signal.addEventListener("abort", stop);
   observer.observe(element);
-}
-
-/**
- * Calls `resized` at each change of `element`'s size within `within`
- * milliseconds and before `signal` aborts, as onFirstResize tells the first:
- * a view that moved to a new window on Obsidian 1.5.3 can be laid out there
- * first with no width, then at the window's width, and then with Obsidian's
- * styles (#165, #189).
- */
-export function onResizes(
-  element: HTMLElement,
-  resized: () => void,
-  signal: AbortSignal,
-  within: number,
-): void {
-  const win = element.ownerDocument.defaultView;
-  if (!win) return;
-  const until = win.performance.now() + within;
-  const watch = (): void => {
-    const left = until - win.performance.now();
-    if (left <= 0) return;
-    onFirstResize(
-      element,
-      () => {
-        resized();
-        watch();
-      },
-      signal,
-      left,
-    );
-  };
-  watch();
 }

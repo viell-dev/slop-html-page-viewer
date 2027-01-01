@@ -799,9 +799,8 @@ function keepPlace<P>(
  * in a hidden tab or a window that has yet to lay it out, is left alone.
  *
  * Where the find bar scrolls the element, `placed` tells it so. The split
- * view's follower, and its putting the sides in step again in a new window
- * (#165), do not: their lowest target is the first line, below the source's
- * top padding, so they never leave the element at its start.
+ * view's follower does not: its lowest target is the first line, below the
+ * source's top padding, so it never leaves the element at its start.
  *
  * With `placing`, it goes back to what the element showed, as the source does
  * with its lines (#182, #189): when the tab shows again, after a move, and
