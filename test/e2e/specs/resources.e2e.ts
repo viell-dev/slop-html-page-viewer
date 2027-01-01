@@ -2144,7 +2144,7 @@ describe("A page's local files in Obsidian", function () {
   });
 
   describe("with files on the web (#252)", function () {
-    // Each way in which a page can name a file, or a server, on the web. The
+    // Ways in which a page can name a file, or a server, on the web. The
     // page and its frames name files of their own there, by these names, so
     // that the requests show which of them Chromium loads.
     const LOADED = [
@@ -2152,9 +2152,10 @@ describe("A page's local files in Obsidian", function () {
       ...["preload.png", "prefetch.png", "img.png", "srcset.png", "source.png", "input.png"],
       ...["poster.png", "video.webm", "audio.wav", "track.vtt", "cell.png", "image.png"],
       ...["feimage.png", "frame.html", "object.html", "embed.html", "srcdoc.png", "data.png"],
-      ...["framed.png"],
+      ...["framed.png", "refresh.html", "data-refresh.html"],
     ];
     const image = (src: string) => `<img src="${src}" alt="" width="64" height="64">`;
+    const refresh = (url: string) => `<meta http-equiv="refresh" content="0; url=${url}">`;
     const files = (web: string): Record<string, string | Buffer> => ({
       "Saved/Web files.html": [
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Web files</title>`,
@@ -2183,6 +2184,9 @@ describe("A page's local files in Obsidian", function () {
         `<embed src="${web}/embed.html">`,
         `<iframe srcdoc="${image(`${web}/srcdoc.png`).replaceAll('"', "&quot;")}"></iframe>`,
         `<iframe src="data:text/html,${encodeURIComponent(image(`${web}/data.png`))}"></iframe>`,
+        // Frames that take themselves to the web.
+        `<iframe srcdoc="${refresh(`${web}/refresh.html`).replaceAll('"', "&quot;")}"></iframe>`,
+        `<iframe src="data:text/html,${encodeURIComponent(refresh(`${web}/data-refresh.html`))}"></iframe>`,
         `<iframe src="Web frame.html"></iframe></body></html>`,
       ].join("\n"),
       "Saved/Web frame.html": image(`${web}/framed.png`),

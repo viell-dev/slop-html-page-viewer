@@ -523,10 +523,11 @@ scripts, and `viewer.e2e.ts` in Obsidian 1.5.3 and the latest that a page's own 
 styles alone, and that the copy drops what has Chromium look up or connect to a server: the `href`
 of `dns-prefetch` and `preconnect` links, also in shadow roots and templates, and a `<meta>` that
 turns such lookups on. `settings.test.ts` checks that saved settings for scripts are ignored.
-`resources.e2e.ts` checks in both versions a page that names files on a server in each way that a
-page can, also inside its frames, 24 in all. Chromium requests every one for the same page served
-outside Obsidian. In the viewer, the server gets no request and no connection in the 2 s after the
-page has loaded, while the page's vault image and `data:` image show.
+`resources.e2e.ts` checks in both versions a page with 26 references to files on a server, such as
+images, media, fonts, stylesheets, and frames, also inside its frames. Chromium requests every one
+for the same page served outside Obsidian. In the viewer, the server gets no request and no
+connection in the 2 s after the page has loaded, while the page's vault image and `data:` image
+show. Other kinds of reference, and requests after those 2 s, are not tested.
 
 **Unreleased (#199):** `document.test.ts` checks that a link's tooltip names the file that its
 `href` resolves to with only ASCII whitespace stripped from its ends: with a no-break space before
