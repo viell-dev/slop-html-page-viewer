@@ -8,6 +8,8 @@ one has. Upstream's own releases follow at the [end](#upstream-releases).
 
 ## Unreleased
 
+## [0.7.0](.github/release-notes/0.7.0.md) - 2027-01-01
+
 - Pages never run scripts: the toolbar's **Scripts** button and the settings **Scripts when a page
   opens** and **Local files with scripts on** are gone, and a saved choice of theirs is ignored. A
   page also loads nothing from the web: it shows the vault's files and what it holds itself, and no
@@ -142,8 +144,7 @@ one has. Upstream's own releases follow at the [end](#upstream-releases).
 
 ## [0.7.0-rc.1](.github/release-notes/0.7.0-rc.1.md) - 2027-01-01
 
-The release candidate of 0.7.0, with the changes listed above on that date, for a person to use
-before 0.7.0 is released (#255).
+The release candidate of 0.7.0, with the changes of 0.7.0 above (#255).
 
 ## [0.6.0](.github/release-notes/0.6.0.md) - 2026-11-18
 
