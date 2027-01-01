@@ -304,7 +304,8 @@ export interface ReaderWatch {
  * after it, until `stop`, which says what the reader did: as while the frame
  * has dropped a page's document and the view does not show the next one yet
  * (#157). A scroll counts only after the reader's input, as Obsidian 1.15.1
- * scrolls the elements of a tab that it moves back itself (#135). Input
+ * scrolls the elements of a tab that it moves back itself (#135), or where
+ * the view says that it made it for them, with `scrolledForReader`. Input
  * counts from the next task on, which leaves out an input that is still being
  * dispatched, as a hotkey pressed in the view that moved the tab.
  */
