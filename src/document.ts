@@ -7,27 +7,21 @@
 // stylesheet the page links from the vault is copied into a <style> element,
 // with its own references made absolute. A <base> at the page's folder lets
 // every other reference resolve as it would from the file, and a policy of the
-// copy's own keeps Obsidian's resource URLs inside the vault.
-//
-// With scripts on, the page has an opaque origin, which Obsidian serves no
-// vault files to. When the settings ask for it, the page's local images,
-// media, fonts, and scripts are then copied into it as data: URLs (#11).
+// copy's own keeps Obsidian's resource URLs inside the vault and loads nothing
+// from the web.
 
 import {
   cssDeclarationsEnd,
   cssEnd,
   cssImports,
   cssTokens,
-  importStop,
   scanReferences,
   scanTokens,
   type CssImport,
   type CssToken,
   type ImportConditions,
-  type ImportStop,
 } from "./css";
 import { READING_STYLE_ID } from "./reading";
-import { noscriptContents } from "./source";
 import { finish, type Steps, Turns } from "./turns";
 
 /** What the view knows about the page and its vault. */
@@ -62,14 +56,24 @@ export interface PageContext {
 
 /**
  * Whether this window's Chromium applies the support conditions of an
- * import, `supports()`. Chromium 150 (Obsidian 1.15.1) does; Chromium 114
- * (Obsidian 1.5.3) reads `supports()` as part of the media query list, which
- * then never matches, so that the import never applies, whatever the
- * conditions (#151).
+ * import, `supports()`. Chromium 150 (Obsidian 1.15.1) does, and Chromium 114
+ * (Obsidian 1.5.3) does not (`hostConditions`).
  */
 function hostImportSupports(): boolean {
   const rule = (window as { CSSImportRule?: { prototype: object } }).CSSImportRule;
   return rule !== undefined && "supportsText" in rule.prototype;
+}
+
+/**
+ * An import's conditions as the host's Chromium reads them. One that does not
+ * apply support conditions reads `supports()` as the start of the media query
+ * list: a condition that is never true, whatever is in it, so that the import
+ * applies only where the rest of the list matches without it (#151).
+ */
+function hostConditions(conditions: ImportConditions, context: PageContext): ImportConditions {
+  const { layer, supports, media } = conditions;
+  if (supports === null || (context.importSupports ?? hostImportSupports())) return conditions;
+  return { layer, supports: null, media: `supports(${supports}) ${media ?? ""}`.trimEnd() };
 }
 
 /** The deepest chain of stylesheet imports that is followed. */
@@ -123,9 +127,7 @@ export const DISCARD_LIMIT = 2 * STYLESHEET_TEXT_LIMIT;
 
 /**
  * Whether a vault file is a stylesheet, by its extension; the copy includes
- * no other file that a page names as one. With scripts on, the page's scripts
- * can read the copy's stylesheets, so a page that named a note as one would
- * let them read the note.
+ * no other file that a page names as one.
  */
 function isStylesheetFile(path: string): boolean {
   return /\.css$/i.test(path);
@@ -144,91 +146,14 @@ async function readStylesheet(context: PageContext, path: string): Promise<strin
   }
 }
 
-/** Text of a prepared stylesheet, and which later imports it keeps from counting. */
-interface TextPart {
-  readonly kind: "text";
-  readonly text: string;
-  readonly stop: ImportStop;
-}
-
 /**
- * An import that the copy keeps as an import, for the browser to load or
- * refuse: of a stylesheet from the web; of a vault file that is missing,
- * cannot be read, is not a `.css` file, imports itself, or lies past the
- * depth or page limits; of one with a `}` outside any block, which would end
- * a block form early; and one with a scope, or with support conditions where
- * the host never applies them (#151).
- */
-interface KeptImport {
-  readonly kind: "import";
-  /** The rule as the copy has it. */
-  readonly text: string;
-  /** Its stylesheet's URL, or null for a reference that does not resolve. */
-  readonly url: string | null;
-  /** Its conditions as written, or null for ones without a block form (`CssImport`). */
-  readonly conditions: ImportConditions | null;
-}
-
-type SheetPart = TextPart | KeptImport;
-
-/**
- * A stylesheet prepared for the copy, in order: text, and the imports that
- * stay imports, each of which counts only where nothing before it in its
- * stylesheet keeps it from counting (`stylesheetTexts`). Also the length of
- * its text, and whether it has a `}` outside any block, which a block around
- * it, such as `@media`, would end early.
+ * A stylesheet prepared for the copy: its text, with its imports replaced
+ * (`inlineImports`), and whether it has a `}` outside any block, which a block
+ * around it, such as `@media`, would end early.
  */
 interface PreparedSheet {
-  readonly parts: readonly SheetPart[];
-  readonly length: number;
+  readonly text: string;
   readonly strayCloser: boolean;
-}
-
-const STOPS: readonly ImportStop[] = ["blank", "none", "after-import", "all"];
-
-/** Adds a part, joining text to the text before it. Parts are shared, so never changed. */
-function addPart(parts: SheetPart[], part: SheetPart): void {
-  if (part.text === "") return;
-  const last = parts.at(-1);
-  if (part.kind === "text" && last?.kind === "text") {
-    const stop = STOPS[Math.max(STOPS.indexOf(last.stop), STOPS.indexOf(part.stop))];
-    parts[parts.length - 1] = { kind: "text", text: last.text + part.text, stop };
-  } else parts.push(part);
-}
-
-/** An import rule of `url` with these conditions. */
-function importText(url: string, conditions: ImportConditions): string {
-  const { layer, supports, media } = conditions;
-  const layerText = layer === null ? "" : layer === "" ? " layer" : ` layer(${layer})`;
-  const supportsText = supports === null ? "" : ` supports(${supports})`;
-  return `@import url(${cssString(url)})${layerText}${supportsText}${media === null ? "" : ` ${media}`};`;
-}
-
-/**
- * A kept import in a stylesheet that an import with `outer` conditions puts
- * in the copy, with those conditions added to its own, so that it can still
- * count, or null when one import cannot have both. Layers nest by name, and
- * support conditions both hold, but an anonymous layer has no name for
- * another rule to add to, and two media query lists have no general form
- * for both: such an import goes in the blocks as text, which never counts.
- */
-function composedImport(part: KeptImport, outer: ImportConditions): KeptImport | null {
-  const inner = part.conditions;
-  if (part.url === null || inner === null) return null;
-  if (outer.layer === "" || (outer.layer !== null && inner.layer === "")) return null;
-  if (outer.media !== null && inner.media !== null) return null;
-  const conditions: ImportConditions = {
-    layer:
-      outer.layer === null || inner.layer === null
-        ? (outer.layer ?? inner.layer)
-        : `${outer.layer}.${inner.layer}`,
-    supports:
-      outer.supports === null || inner.supports === null
-        ? (outer.supports ?? inner.supports)
-        : `(${outer.supports}) and (${inner.supports})`,
-    media: outer.media ?? inner.media,
-  };
-  return { kind: "import", text: importText(part.url, conditions), url: part.url, conditions };
 }
 
 /**
@@ -250,153 +175,22 @@ function blockText(text: string, conditions: ImportConditions): string {
 }
 
 /**
- * The declaration of an import's named layer, in the blocks of its other
- * conditions, for a stylesheet in which nothing else declares it, such as an
- * empty one: an import declares its layer where it is, whatever its
- * stylesheet holds (#151). Without other conditions, it is an `@layer`
- * statement, which imports may follow before the first import.
+ * What the copy has in place of an import whose stylesheet it does not take
+ * in: one from the web; of a vault file that is missing, cannot be read, is
+ * not a `.css` file, imports itself, or lies past the depth or page limits;
+ * of one with a `}` outside any block, which would end a block form early;
+ * and one with a scope (#151). No such stylesheet loads in the copy
+ * (`pagePolicy`), but an import declares its named layer where it is, under its other
+ * conditions, whether its stylesheet loads or not (#151, #152). An `@layer`
+ * statement does that after other rules too, where an import does not count.
+ * An import without a named layer, or with conditions that have no block form
+ * (`CssImport`), which never apply, leaves nothing.
  */
-function layerDeclaration(layer: string, { supports, media }: ImportConditions): TextPart {
-  const statement = `@layer ${layer};`;
-  if (supports === null && media === null)
-    return { kind: "text", text: statement, stop: "after-import" };
-  return {
-    kind: "text",
-    text: blockText(statement, { layer: null, supports, media }),
-    stop: "all",
-  };
+function layerDeclaration(conditions: ImportConditions | null): string {
+  const layer = conditions?.layer ?? "";
+  if (conditions === null || layer === "") return "";
+  return blockText(`@layer ${layer};`, { ...conditions, layer: null });
 }
-
-/**
- * A stylesheet's parts as an import with these conditions puts them in the
- * importing stylesheet, with the length of what that adds to the copy, or
- * null when that would be more than `room`. Its text goes in the conditions'
- * block forms, but not text of only what CSS discards between rules, which
- * reads the same outside them. Its kept imports take the conditions too
- * (`composedImport`), or else go in the blocks as text. Text is joined first,
- * so that an anonymous layer holds the whole stylesheet, as one block makes
- * one layer. With `merged`, every part is text in one block, which adds the
- * least: the kept imports are then where CSS ignores them, as in a block
- * that the stylesheet's own text has. The work stops once what it adds
- * passes `room`, so that a long condition, put around many parts, never
- * builds a copy past the limit. A named layer that no part declares under
- * the import's conditions gets an `@layer` statement where the import was
- * (`layerDeclaration`).
- */
-function placedParts(
-  parts: readonly SheetPart[],
-  conditions: ImportConditions,
-  room: number,
-  merged: boolean,
-): { parts: SheetPart[]; added: number } | null {
-  const joined: SheetPart[] = [];
-  let added = 0;
-  // Whether a part declares the import's layer under the import's own
-  // conditions: text in their blocks does, and so does a kept import that
-  // takes them and has no media or support conditions of its own, which
-  // would decide whether it declares anything (#151).
-  let declared = false;
-  for (const part of parts) {
-    if (part.kind === "text") {
-      addPart(joined, part);
-      continue;
-    }
-    const kept = merged ? null : composedImport(part, conditions);
-    if (kept === null) {
-      addPart(joined, { kind: "text", text: part.text, stop: "all" });
-      continue;
-    }
-    // Written anew, a kept import can be shorter than as the stylesheet has
-    // it, without its spaces and comments. What that leaves out is never
-    // given back: the stylesheet's own text took it already, and giving it
-    // back would let the same file in again (#154).
-    added += Math.max(0, kept.text.length - part.text.length);
-    if (added > room) return null;
-    declared ||= part.conditions?.media === null && part.conditions.supports === null;
-    addPart(joined, kept);
-  }
-  const wrapper = blockText("", conditions).length;
-  const placed: SheetPart[] = [];
-  for (const part of joined) {
-    if (part.kind === "import" || part.stop === "blank") {
-      placed.push(part);
-      continue;
-    }
-    added += wrapper;
-    if (added > room) return null;
-    placed.push({ kind: "text", text: blockText(part.text, conditions), stop: "all" });
-    declared = true;
-  }
-  if (!declared && conditions.layer !== null && conditions.layer !== "") {
-    const declaration = layerDeclaration(conditions.layer, conditions);
-    added += declaration.text.length;
-    if (added > room) return null;
-    placed.unshift(declaration);
-  }
-  return { parts: placed, added };
-}
-
-/**
- * The origin of the only stylesheets from elsewhere that a page loads in
- * Obsidian. Obsidian's policy is `style-src 'unsafe-inline' 'self'
- * https://fonts.googleapis.com` in 1.5.3 and 1.15.1, and the copy's own
- * policy leaves out Obsidian's `'self'` (`pagePolicy`).
- */
-const LOADED_STYLESHEETS_ORIGIN = "https://fonts.googleapis.com";
-
-/**
- * Whether where a kept import stands in the copy changes how the page shows:
- * it can load (`LOADED_STYLESHEETS_ORIGIN`), it declares a cascade layer,
- * which an import does where it counts, also when it does not load, or it has
- * conditions that the viewer does not read. Any other import does nothing,
- * whether it counts or not.
- */
-function placeMatters(part: KeptImport): boolean {
-  if (part.conditions === null || part.conditions.layer !== null) return true;
-  if (part.url === null) return false;
-  try {
-    return new URL(part.url).origin === LOADED_STYLESHEETS_ORIGIN;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The texts of the stylesheets that the copy puts in place of a prepared
- * one, in order. An import that stays an import counts only where nothing
- * before it in its stylesheet keeps it from counting, which an imported
- * stylesheet's rules do when the copy puts them before it (#152). After them,
- * one whose place matters (`placeMatters`) starts a stylesheet of its own,
- * where `split` allows another, and the parts after it follow it there; any
- * other stays where it is. Stylesheets apply in order, so each rule keeps its
- * place in the cascade.
- */
-function stylesheetTexts(parts: readonly SheetPart[], split: () => boolean): string[] {
-  const texts: string[] = [];
-  let text = "";
-  let imported = false;
-  let stopped = false;
-  for (const part of parts) {
-    if (part.kind === "import") {
-      if (stopped && placeMatters(part) && split()) {
-        texts.push(text);
-        text = "";
-        stopped = false;
-      }
-      imported = true;
-    } else if (part.stop === "all" || (part.stop === "after-import" && imported)) stopped = true;
-    text += part.text;
-  }
-  texts.push(text);
-  return texts;
-}
-
-/**
- * The most `<style>` elements that the copy adds to a page for the imports
- * that stay imports (`stylesheetTexts`). Past it, such an import stays where
- * it is, where it does not count, as it does when its place does not matter.
- */
-export const STYLE_ELEMENT_LIMIT = 1_000;
 
 /**
  * The vault stylesheets that a page's copy takes in, and what preparing adds
@@ -411,8 +205,6 @@ class StylesheetBudget {
   private discarded = 0;
   /** How often the limits have kept something out: a stylesheet (`take`), or what `refuse` counts. */
   private refused = 0;
-  /** How many `<style>` elements the copy has added (`addStyle`). */
-  private styles = 0;
   private readonly reads = new Map<string, Promise<string | null>>();
   private readonly kept = new Map<string, PreparedSheet | null>();
   /** The URLs of stylesheets whose own text, rewritten, did not fit (`refuse`). */
@@ -440,13 +232,12 @@ class StylesheetBudget {
    * when they fit in `room`; otherwise counts a refusal and takes nothing.
    * Every charge to the text limit comes here: a stylesheet file's text as
    * preparing writes it, closed at its end, with its URLs made absolute or
-   * found by name and its imports written as the copy keeps those that stay
-   * imports, and what that writing adds to a page's `<style>` whose imports
-   * the copy takes in (`ownRewrites`); the blocks of an import's conditions
-   * and the conditions that it adds to kept imports (`placedParts`); a
-   * repeat's prepared text (`sheet`); the copied attributes of added `<style>`
-   * elements (`addStyle`); what serializing the copy adds to stylesheets
-   * (`escapes`); and what the page's references made absolute or found by
+   * found by name and its imports replaced by what declares their layers
+   * (`layerDeclaration`), and what that writing adds to a page's `<style>`
+   * whose imports the copy takes in (`ownRewrites`); the blocks of an
+   * import's conditions (`inlineImports`); a repeat's prepared text
+   * (`sheet`); what serializing the copy adds to stylesheets (`escapes`);
+   * and what the page's references made absolute or found by
    * name (`prepareReferences`, `locateCssUrls`, `prepareStyleAttributes`) and
    * its tooltips (`addTooltips`) add to its own markup, as serialized.
    * Callers that build text check `room` as they go, so as to stop early. It
@@ -478,19 +269,8 @@ class StylesheetBudget {
   }
 
   /**
-   * Whether the copy may add another `<style>` element, whose copied
-   * attributes take `length` more text: at most `STYLE_ELEMENT_LIMIT` for a
-   * page, within the text limit. One that it may add counts.
-   */
-  addStyle(length: number): boolean {
-    if (this.styles >= STYLE_ELEMENT_LIMIT || !this.add(length)) return false;
-    this.styles++;
-    return true;
-  }
-
-  /**
    * The text of a stylesheet at this path and URL to prepare in place of a
-   * link or an import of it, or null to leave the link or import as it is:
+   * link or an import of it, or null when the copy does not take it in:
    * when the page has followed as many links and imports as it may, or the
    * stylesheet's text, rewritten, did not fit before (`refuse`), or the file
    * cannot be read, or its text alone does not fit in `rewriteRoom`, which
@@ -529,8 +309,8 @@ class StylesheetBudget {
 
   /**
    * A stylesheet that the page links, or imports from one of its own `<style>`
-   * elements, by its URL: what `prepare` makes of it with `take`, or null to
-   * leave the link or import as it is. Such a stylesheet is always prepared
+   * elements, by its URL: what `prepare` makes of it with `take`, or null when
+   * the copy does not take it in. Such a stylesheet is always prepared
    * the same way (`fileSheet`), against its own URL, closed at its end, and
    * with its own file as its only ancestor for the depth and cycle checks, so
    * the result depends only on the URL, unless the limits kept something out
@@ -559,7 +339,7 @@ class StylesheetBudget {
       return sheet;
     }
     const kept = this.kept.get(url) ?? null;
-    return kept !== null && this.add(kept.length) ? kept : null;
+    return kept !== null && this.add(kept.text.length) ? kept : null;
   }
 }
 
@@ -642,18 +422,19 @@ function vaultSource(vaultUrl: string): string {
 
 /**
  * The copy's own policy. Browsers enforce it together with Obsidian's, so it
- * can only restrict further: Obsidian's resource URLs load only from inside
- * the vault, while web and inline resources load as before.
+ * can only restrict further. The page's images, media, and fonts load from
+ * inside the vault or from the page itself, as `data:` URLs, and nothing loads
+ * from the web (#252). An `<iframe>` shows only a document that the page itself
+ * holds, as a `data:` URL or in `srcdoc`, which inherits this policy; another
+ * HTML file of the vault would be a document without it. The sandbox already
+ * runs no scripts, and this refuses them too.
  */
 export function pagePolicy(vaultUrl: string): string {
-  const vault = vaultSource(vaultUrl);
-  const web = "https: http: data: blob:";
   return [
-    `default-src ${vault} ${web} 'unsafe-inline' 'unsafe-eval'`,
-    `img-src ${vault} ${web}`,
-    `media-src ${vault} ${web}`,
-    `font-src ${vault} ${web}`,
-    `frame-src ${vault} ${web}`,
+    `default-src ${vaultSource(vaultUrl)} data:`,
+    "style-src 'unsafe-inline'",
+    "script-src 'none'",
+    "frame-src data:",
     "object-src 'none'",
   ].join("; ");
 }
@@ -842,8 +623,8 @@ interface UrlAttributes {
 
 /**
  * `UrlAttributes` of these names, by the namespace and the local name of the
- * elements that have them: an HTML `<script>` names its file with `src`, and
- * an SVG one with `href`. The elements are found by walking the tree, which
+ * elements that have them: an SVG `<video>` is an unknown element, which loads
+ * nothing. The elements are found by walking the tree, which
  * in jsdom took a fifth of the time of a selector of their names on a page
  * of 100,000 table cells and 50,000 images, and matches an SVG name such as
  * `feImage` in its case. A page names its elements, so they are looked up in
@@ -883,7 +664,11 @@ const BACKGROUND_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = Objec
   ]),
 );
 
-/** Attributes holding a URL of a resource the page loads. */
+/**
+ * Attributes holding a URL of a resource the page loads. Scripts, and the
+ * files that `<iframe>`, `<embed>`, and `<object>` name, never load in the copy
+ * (`pagePolicy`), so theirs stay as written.
+ */
 const RESOURCE_ATTRIBUTES = urlAttributes({
   [HTML_NAMESPACE]: {
     img: ["src", "srcset"],
@@ -892,17 +677,12 @@ const RESOURCE_ATTRIBUTES = urlAttributes({
     audio: ["src"],
     track: ["src"],
     input: ["src"],
-    embed: ["src"],
-    object: ["data"],
-    iframe: ["src"],
-    script: ["src"],
     ...BACKGROUND_ATTRIBUTES,
   },
   [SVG_NAMESPACE]: {
     image: ["href", "xlink:href"],
     use: ["href", "xlink:href"],
     feImage: ["href", "xlink:href"],
-    script: ["href", "xlink:href"],
   },
 });
 
@@ -1091,19 +871,17 @@ function* addTooltips(
  * page's address (`parsedBases`), as Chromium resolves them (#187).
  *
  * In Obsidian 1.5.3 and 1.15.1, Chromium resolves the URL of an image, a
- * picture's source, a frame, a script, also an SVG one, an SVG `<use>`, and
- * an SVG `<feImage>` as it parses the element, so always before a later
- * `<base>`. It resolves those of image inputs, posters, `background`
- * attributes, media and their sources, text tracks, SVG `<image>`, `<embed>`,
- * and `<object>` later, when it lays the element out or starts to load it:
- * against the page's address where the parser waits for a script, or reads
- * on in a longer page, before it reaches the `<base>`, but against the
+ * picture's source, an SVG `<use>`, and an SVG `<feImage>` as it parses the
+ * element, so always before a later `<base>`. It resolves those of image
+ * inputs, posters, `background` attributes, media and their sources, text
+ * tracks, and SVG `<image>` later, when it lays the element out or starts to
+ * load it: against the page's address where the parser waits for a script, or
+ * reads on in a longer page, before it reaches the `<base>`, but against the
  * `<base>` in a short page that it reads in one go (TESTING.md's limits). The
  * copy takes the page's address for both. So for such a short page it shows
  * the second kind from the page's folder, where Chromium shows them from the
- * `<base>`'s, as the copy's `<base>` alone did. Its policy refuses `<embed>`
- * and `<object>` anyway (`pagePolicy`). The `style` attributes are prepared
- * with the stylesheets (`prepareStyleAttributes`).
+ * `<base>`'s, as the copy's `<base>` alone did. The `style` attributes are
+ * prepared with the stylesheets (`prepareStyleAttributes`).
  *
  * What this adds to the attributes counts toward the text limit (#184). One
  * that would pass it stays as written, so that the copy's `<base>` resolves
@@ -1316,25 +1094,23 @@ function* closedSheet(css: string): Steps<{
 }
 
 /**
- * Returns the texts of the stylesheets that the copy puts in place of a
- * stylesheet (`stylesheetTexts`): its text, closed at its end
+ * Returns what the copy has for a stylesheet: its text, closed at its end
  * (`closedSheet`), with its imports of vault stylesheets replaced by their
- * text, within the limits of a page of its own (`StylesheetBudget`), and
- * every reference made absolute. Imports from elsewhere stay as they are, for
- * the browser to load or refuse, as do those past the limits. Its own text
- * takes nothing from the text limit, as a page's `<style>` takes nothing, but
- * what making its URLs and imports absolute adds does, as for a stylesheet
- * file. Past the limit, it keeps its closed text, with only the references
- * found by name replaced, as a page's `<style>` does. The plugin prepares
- * stylesheets only through `preparePage`; the tests and
- * `scripts/css-benchmark.mjs` use this to check and time a stylesheet's
+ * text, within the limits of a page of its own (`StylesheetBudget`), its
+ * other imports by what declares their layers (`layerDeclaration`), and every
+ * reference made absolute. Its own text takes nothing from the text limit, as
+ * a page's `<style>` takes nothing, but what making its URLs absolute adds
+ * does, as for a stylesheet file. Past the limit, it keeps its closed text,
+ * with only the references found by name replaced, as a page's `<style>`
+ * does. The plugin prepares stylesheets only through `preparePage`; the tests
+ * and `scripts/css-benchmark.mjs` use this to check and time a stylesheet's
  * preparation without a page around it.
  */
 export async function inlineStylesheet(
   css: string,
   sheetUrl: string,
   context: PageContext,
-): Promise<string[]> {
+): Promise<string> {
   const budget = new StylesheetBudget(context);
   const turns = new Turns();
   const { text, tokens } = await turns.run(closedSheet(css));
@@ -1343,15 +1119,17 @@ export async function inlineStylesheet(
     tokens,
     own: { length: 0, absolute: true },
   });
-  if (sheet === null)
-    return [await turns.run(locateCssUrls(text, sheetUrl, context, tokens, budget, plainGrowth))];
-  return stylesheetTexts(sheet.parts, () => budget.addStyle(0));
+  return (
+    sheet?.text ??
+    (await turns.run(locateCssUrls(text, sheetUrl, context, tokens, budget, plainGrowth)))
+  );
 }
 
 /**
  * A vault stylesheet that a link or an import names, prepared for the copy and
- * closed at its end (`closedSheet`), or null to leave the link or import as it
- * is. Its markers become spaces, so that it reads the same in a block of an
+ * closed at its end (`closedSheet`), or null when the copy does not take it in:
+ * a link then stays, and an import leaves only what declares its layer
+ * (`layerDeclaration`). Its markers become spaces, so that it reads the same in a block of an
  * import's conditions (#152). `seen` holds the stylesheets that import it, and
  * is empty for the page's own links and the imports of its own `<style>`
  * elements.
@@ -1359,8 +1137,7 @@ export async function inlineStylesheet(
  * It is also null when its text as preparing writes it, closed and rewritten,
  * would not fit in the text limit (`ownRewrites`): with its URLs left
  * relative, which would resolve against the page instead, its images and
- * fonts would not load, and its kept imports would name other files. Such a
- * stylesheet takes nothing from the text limit, as one too large does. The
+ * fonts would not load. Such a stylesheet takes nothing from the text limit, as one too large does. The
  * length that scanning and rewriting it reached takes from `DISCARD_LIMIT`
  * instead, and its URL is remembered, so that the work is bounded: a repeat
  * of the URL is refused without preparing it (`StylesheetBudget.take`), and
@@ -1389,49 +1166,38 @@ async function fileSheet(
   return { ...inner, strayCloser: sheet.strayCloser || inner.strayCloser };
 }
 
-/** Whether an import has no conditions: its stylesheet's parts go in the importing one as they are. */
+/** Whether an import has no conditions: its stylesheet's text goes in the importing one as it is. */
 function unconditional({ layer, supports, media }: ImportConditions): boolean {
   return layer === null && supports === null && media === null;
 }
 
-/** An import rule of a stylesheet, and the vault path of the stylesheet that it names, or null. */
+/** An import rule of a stylesheet, and the stylesheet that it names. */
 interface ImportEntry {
   readonly match: CssImport;
-  /** The rule as the copy keeps it if it stays an import. */
-  readonly kept: KeptImport;
-  readonly path: string | null;
+  /** Its conditions as the host reads them (`hostConditions`), or null for ones with no block form. */
+  readonly conditions: ImportConditions | null;
+  /** Its stylesheet's URL and vault path, or null for one outside the vault. */
+  readonly file: { readonly url: string; readonly path: string } | null;
+  /** What the copy has in its place without its stylesheet (`layerDeclaration`). */
+  readonly declaration: string;
 }
 
 /**
  * An import rule, with its reference made absolute against its stylesheet's
- * URL, or located by name (`locatedUrl`), in the rule that the copy keeps if
- * it stays an import.
+ * URL, or located by name (`locatedUrl`).
  */
-function importEntry(
-  match: CssImport,
-  css: string,
-  sheetUrl: string,
-  context: PageContext,
-): ImportEntry {
-  const reference = match.reference;
-  const absolute = resolve(reference, sheetUrl);
-  const located = absolute === null ? null : locatedUrl(reference, absolute, context);
-  const target = located ?? absolute;
-  // Trim only CSS whitespace, only at the start. JavaScript's whitespace also
-  // covers characters such as U+FEFF that CSS reads as part of a name. Keep
-  // the end as written: a newline there ends a bad string, and a space after
-  // a backslash keeps it from escaping what follows.
-  const written = css.slice(match.conditionsStart, match.end - 1).replace(/^[\t\n\f\r ]+/, "");
-  const kept: KeptImport = {
-    kind: "import",
-    text:
-      target === null
-        ? css.slice(match.start, match.end)
-        : `@import url(${cssString(target)})${written ? ` ${written}` : ""};`,
-    url: target,
-    conditions: match.conditions,
+function importEntry(match: CssImport, sheetUrl: string, context: PageContext): ImportEntry {
+  const absolute = resolve(match.reference, sheetUrl);
+  const url =
+    absolute === null ? null : (locatedUrl(match.reference, absolute, context) ?? absolute);
+  const path = url === null ? null : vaultPath(url, context.vaultUrl);
+  const conditions = match.conditions && hostConditions(match.conditions, context);
+  return {
+    match,
+    conditions,
+    file: url === null || path === null ? null : { url, path },
+    declaration: layerDeclaration(conditions),
   };
-  return { match, kept, path: target === null ? null : vaultPath(target, context.vaultUrl) };
 }
 
 /** A span of a stylesheet's own text, from `start` to `end`, and the text that the copy puts there. */
@@ -1461,8 +1227,8 @@ interface OwnText {
 }
 
 /**
- * What rewriting makes of a stylesheet's own text: each of its import rules
- * as the copy keeps it if it stays an import (`importEntry`), and each of its
+ * What rewriting makes of a stylesheet's own text: what stands in for each of
+ * its import rules without its stylesheet (`importEntry`), and each of its
  * other URLs made absolute against its URL (`absoluteUrl`), or, without
  * `own.absolute`, pointed at a file found by name (`locatedToken`). Its own
  * text, with what this adds to it, takes from the text limit
@@ -1496,8 +1262,8 @@ function* ownRewrites(
   const imports: ImportEntry[] = [];
   for (const match of cssImports(css, tokens)) {
     yield RESOLVING;
-    const entry = importEntry(match, css, sheetUrl, context);
-    added += Math.max(0, entry.kept.text.length - (match.end - match.start));
+    const entry = importEntry(match, sheetUrl, context);
+    added += Math.max(0, entry.declaration.length - (match.end - match.start));
     if (added > room) return refuse();
     imports.push(entry);
   }
@@ -1539,11 +1305,12 @@ interface SheetText {
 }
 
 /**
- * A stylesheet's parts (`PreparedSheet`), with its imports of vault
- * stylesheets replaced by theirs, in the block forms of their conditions
- * (`placedParts`), and its URLs rewritten (`ownRewrites`); its markers become
- * spaces. Also whether it holds an imported stylesheet's `}` outside any
- * block, put in it without a block around it.
+ * A stylesheet (`PreparedSheet`) with its imports of vault stylesheets
+ * replaced by their text, in the block forms of their conditions
+ * (`blockText`), its other imports by what declares their layers
+ * (`layerDeclaration`), and its URLs rewritten (`ownRewrites`); its markers
+ * become spaces. It has a `}` outside any block also when an imported
+ * stylesheet put in it without a block around it has one.
  *
  * Its own text, rewritten, takes from the text limit before the stylesheets
  * that it imports do (`ownRewrites`). When that would not fit, it is null.
@@ -1556,7 +1323,6 @@ async function inlineImports(
   turns: Turns,
   { seen, tokens, markers = [], own }: SheetText,
 ): Promise<PreparedSheet | null> {
-  const importSupports = context.importSupports ?? hostImportSupports();
   const rewritten = await turns.run(ownRewrites(css, sheetUrl, context, tokens, own, budget));
   if (rewritten === null) return null;
   let strayCloser = false;
@@ -1567,10 +1333,9 @@ async function inlineImports(
   }
   let cursor = 0;
   let next = 0;
-  /** The stylesheet's own text from the cursor to `to`, rewritten, and the cursor moved there. */
-  const ownPart = (to: number): TextPart => {
-    const stop = importStop(tokens, cursor, to);
-    let text = "";
+  let text = "";
+  /** Adds the stylesheet's own text from the cursor to `to`, rewritten, and moves the cursor there. */
+  const addOwn = (to: number): void => {
     for (; next < rewrites.length && rewrites[next].start < to; next++) {
       const { start, end, text: rewrite } = rewrites[next];
       text += css.slice(cursor, start) + rewrite;
@@ -1578,56 +1343,41 @@ async function inlineImports(
     }
     text += css.slice(cursor, to);
     cursor = to;
-    return { kind: "text", text, stop };
   };
 
-  const parts: (TextPart | KeptImport)[] = [];
-  for (const { match, kept, path } of rewritten.imports) {
-    addPart(parts, ownPart(match.start));
+  for (const { match, conditions, file, declaration } of rewritten.imports) {
+    addOwn(match.start);
     cursor = match.end;
-    const target = kept.url;
-    // An import with a scope, or with support conditions where the host
-    // never applies them, stays an import, as the browser reads it (#151).
-    const conditions =
-      match.conditions !== null && (match.conditions.supports === null || importSupports)
-        ? match.conditions
-        : null;
-    const readable =
-      path !== null && isStylesheetFile(path) && !seen.has(path) && seen.size < MAX_IMPORT_DEPTH;
     let sheet: PreparedSheet | null = null;
-    if (target !== null && path !== null && readable && conditions !== null) {
-      const prepare = () => fileSheet(path, target, context, seen, budget, turns);
+    if (
+      conditions !== null &&
+      file !== null &&
+      isStylesheetFile(file.path) &&
+      !seen.has(file.path) &&
+      seen.size < MAX_IMPORT_DEPTH
+    ) {
+      const prepare = () => fileSheet(file.path, file.url, context, seen, budget, turns);
       // An import in a page's own <style> is prepared the same way each time,
       // as a link of the same URL is.
-      sheet = seen.size === 0 ? await budget.sheet(target, prepare) : await prepare();
+      sheet = seen.size === 0 ? await budget.sheet(file.url, prepare) : await prepare();
     }
-    if (sheet !== null && conditions !== null && unconditional(conditions)) {
-      for (const part of sheet.parts) addPart(parts, part);
-      strayCloser ||= sheet.strayCloser;
-      continue;
-    }
-    // A stray "}" would end the blocks early, and the blocks' own "}" would
-    // then take the importing sheet's next rule.
-    let placed: ReturnType<typeof placedParts> = null;
-    if (sheet !== null && conditions !== null && !sheet.strayCloser) {
-      placed = placedParts(sheet.parts, conditions, budget.room, false);
-      if (placed === null) {
-        // What it adds would take the page past its text limit: one block,
-        // which adds the least, may still fit.
-        budget.refuse();
-        placed = placedParts(sheet.parts, conditions, budget.room, true);
+    if (sheet !== null && conditions !== null) {
+      if (unconditional(conditions)) {
+        text += sheet.text;
+        strayCloser ||= sheet.strayCloser;
+        continue;
+      }
+      // A stray "}" would end the blocks early, and the blocks' own "}" would
+      // then take the importing sheet's next rule.
+      if (!sheet.strayCloser && budget.add(blockText("", conditions).length)) {
+        text += blockText(sheet.text, conditions);
+        continue;
       }
     }
-    if (placed === null || !budget.add(placed.added)) {
-      addPart(parts, kept);
-      continue;
-    }
-    for (const part of placed.parts) addPart(parts, part);
+    text += declaration;
   }
-  addPart(parts, ownPart(css.length));
-  let length = 0;
-  for (const part of parts) length += part.text.length;
-  return { parts, length, strayCloser };
+  addOwn(css.length);
+  return { text, strayCloser };
 }
 
 /**
@@ -1640,22 +1390,18 @@ export function styleElementText(css: string): string {
 }
 
 /**
- * How much longer than these stylesheets the serialized copy of them is, each
- * in a `<style>` of this namespace: what keeps `</style` in one's text there
+ * How much longer than this stylesheet the serialized copy of it is, in a
+ * `<style>` of this namespace: what keeps `</style` in its text there
  * (`styleElementText`), and, in an SVG one, which is serialized as any other
  * element, its character references (#183).
  */
-function escapes(texts: readonly string[], namespace: string | null): number {
-  let added = 0;
-  for (const text of texts) {
-    const written = styleElementText(text);
-    added +=
-      namespace === HTML_NAMESPACE
-        ? written.length
-        : escapedLength(written, { angles: true, quotes: false });
-    added -= text.length;
-  }
-  return added;
+function escapes(css: string, namespace: string | null): number {
+  const written = styleElementText(css);
+  const length =
+    namespace === HTML_NAMESPACE
+      ? written.length
+      : escapedLength(written, { angles: true, quotes: false });
+  return length - css.length;
 }
 
 /** Text with its ASCII capitals in lowercase, for ASCII case-insensitive comparison. */
@@ -1667,7 +1413,7 @@ function asciiLowercase(text: string): string {
  * Whether a `<style>` element's `type` names CSS, which Chromium applies:
  * absent or empty, or exactly `text/css` in any ASCII case, without
  * parameters or spaces around it (#147). Other types keep a stylesheet
- * language or a template in the page, which the page's scripts may read.
+ * language or a template in the page.
  *
  * Chromium 150 (Obsidian 1.15.1) reads an SVG `<style>`'s type as an HTML
  * one's, but Chromium 114 (Obsidian 1.5.3) applies an SVG one only with a
@@ -1879,10 +1625,9 @@ function isCssLink(link: Element): boolean {
  * theirs, which loads nothing. An HTML `<style>` put in its place would be
  * parsed as theirs when the copy is parsed again, with its text read as
  * markup. A `disabled` link, or one of another type (`isCssLink`), loads
- * nothing either, and stays as the page has it. A script that enables a
- * disabled link later cannot load it in the frame, as Obsidian's policy
- * allows only inline styles there. Whether an `alternate stylesheet` link
- * applies depends on its title (`inStylesheetSet`).
+ * nothing either, and stays as the page has it. Whether an
+ * `alternate stylesheet` link applies depends on its title
+ * (`inStylesheetSet`).
  */
 function isStylesheetLink(element: Element): element is HTMLLinkElement {
   return (
@@ -1897,9 +1642,7 @@ function isStylesheetLink(element: Element): element is HTMLLinkElement {
 /**
  * The stylesheet links that Chromium applies (`isStylesheetLink`), in a
  * document only those of the stylesheet set that applies (`inStylesheetSet`).
- * The others stay as the page has them, and are not read: a script that
- * switches to their set with scripts on gets no stylesheet, as Obsidian's
- * policy refuses a link.
+ * The others stay as the page has them, and are not read.
  */
 function stylesheetLinks(root: ParentNode, preferred: StylesheetSet): HTMLLinkElement[] {
   return [...root.querySelectorAll("link")].filter(
@@ -1913,7 +1656,8 @@ function stylesheetLinks(root: ParentNode, preferred: StylesheetSet): HTMLLinkEl
  * `<style>` elements, as Obsidian's policy allows only inline styles. Only
  * the `<style>` and `<link>` elements that Chromium applies are prepared
  * (`styleElements`, `stylesheetLinks`), each closed at its end as CSS closes
- * it. Links and imports past the page's limits stay as they are. Then come
+ * it. Links past the page's limits stay as they are, and imports leave only
+ * what declares their layers (`layerDeclaration`). Then come
  * its `style` attributes (`prepareStyleAttributes`). Each element's
  * stylesheet resolves against its own base (`PageRoot.parsedBase`), and
  * `baseUrl` is the copy's `<base>`.
@@ -1939,27 +1683,21 @@ async function inlineStylesheets(
       fileSheet(path, sheetUrl, context, new Set(), budget, turns),
     );
     if (sheet === null) continue;
-    const texts = stylesheetTexts(sheet.parts, () =>
-      budget.addStyle(copiedLength(link, LINK_ATTRIBUTES)),
-    );
-    if (!budget.add(escapes(texts, HTML_NAMESPACE))) continue;
-    // One at a time: a call takes only so many arguments.
-    for (const text of texts) link.before(styleFor(link, HTML_NAMESPACE, LINK_ATTRIBUTES, text));
-    link.remove();
+    if (!budget.add(escapes(sheet.text, HTML_NAMESPACE))) continue;
+    link.replaceWith(styleFor(link, sheet.text));
   }
 
   for (const style of originalStyles) {
     const own = styleText(style);
     // Closed as a stylesheet file is, so that its last import and URL read as
-    // CSS reads them there. The copy keeps the closed text, which the copying
-    // of files then reads as well.
+    // CSS reads them there. The copy keeps the closed text.
     const { text: css, tokens } = await turns.run(closedSheet(own));
     // Its own text is the page's, which the text limit does not count. Where
     // the copy's <base> resolves it as the page does, its URLs keep their
-    // text, apart from those found by name, as without imports, and what the
-    // imports that stay imports add counts. Where it does not, because the
-    // page's <base> comes after it (#185), its URLs are made absolute against
-    // its own base, and what that adds counts too, as for a stylesheet file.
+    // text, apart from those found by name, as without imports. Where it does
+    // not, because the page's <base> comes after it (#185), its URLs are made
+    // absolute against its own base, and what that adds counts, as for a
+    // stylesheet file.
     // When that would not fit, its imports and URLs all stay as written.
     const base = parsedBase(style);
     const absolute = base !== baseUrl;
@@ -1971,448 +1709,39 @@ async function inlineStylesheets(
             own: { length: 0, absolute },
           })
         : null;
-    const texts =
-      inlined === null
-        ? [await turns.run(locateCssUrls(css, base, context, tokens, budget, plainGrowth))]
-        : stylesheetTexts(inlined.parts, () =>
-            budget.addStyle(copiedLength(style, STYLE_ATTRIBUTES)),
-          );
+    const prepared =
+      inlined?.text ??
+      (await turns.run(locateCssUrls(css, base, context, tokens, budget, plainGrowth)));
     // What serializing the page's own text adds is not preparing's. A <style>
     // whose prepared text would not fit, serialized, keeps its own.
-    const written = escapes([own], style.namespaceURI);
-    if (!budget.add(escapes(texts, style.namespaceURI) - written)) continue;
-    // The element keeps the last stylesheet, which holds its own rules, and
-    // the others go before it, in its namespace (`styleFor`).
-    const text = styleElementText(texts.pop() ?? "");
-    for (const before of texts)
-      style.before(styleFor(style, style.namespaceURI, STYLE_ATTRIBUTES, before));
+    const written = escapes(own, style.namespaceURI);
+    if (!budget.add(escapes(prepared, style.namespaceURI) - written)) continue;
     // Escaped before comparing, so that a style whose text needs only the escape is written too.
+    const text = styleElementText(prepared);
     if (text !== own) setStyleText(style, text);
   }
   await turns.run(prepareStyleAttributes(root, parsedBase, baseUrl, context, budget));
 }
 
 /**
- * The attributes that decide how a link's stylesheet applies, which the
- * `<style>` elements in its place get: `media`, and `title`, which keeps them
- * in its set of alternative stylesheets. A link's `type` may have parameters,
+ * The `<style>` for a link's stylesheet, with the link's attributes that
+ * decide how the stylesheet applies: `media`, and `title`, which keeps it in
+ * its set of alternative stylesheets. A link's `type` may have parameters,
  * which would keep a `<style>` from applying (`isCssStyle`).
  */
-const LINK_ATTRIBUTES = ["media", "title"];
-
-/**
- * The attributes that decide how a `<style>` applies, which those put before
- * it get: also its `type`, which an SVG `<style>` on Chromium 114 needs in
- * lowercase to apply (`isCssStyle`).
- */
-const STYLE_ATTRIBUTES = ["media", "title", "type"];
-
-/**
- * The length, in the serialized copy, of an element's attributes of these
- * names, which a `<style>` copies (`styleFor`).
- */
-function copiedLength(element: Element, names: readonly string[]): number {
-  let length = 0;
-  for (const name of names) length += attributeLength(element.getAttribute(name) ?? "");
-  return length;
-}
-
-/**
- * A `<style>` for one of the stylesheets that the copy puts in place of a link
- * or another `<style>`, with the attributes of these names, so that it
- * applies as the element does. Those before an SVG `<style>` are SVG ones,
- * so that parsing the copy again reads them as it reads the page's.
- */
-function styleFor(
-  element: Element,
-  namespace: string | null,
-  names: readonly string[],
-  text: string,
-): Element {
-  const style = element.ownerDocument.createElementNS(namespace, "style");
-  for (const name of names) {
-    const value = element.getAttribute(name);
+function styleFor(link: Element, css: string): Element {
+  const style = link.ownerDocument.createElementNS(HTML_NAMESPACE, "style");
+  for (const name of ["media", "title"]) {
+    const value = link.getAttribute(name);
     if (value !== null) style.setAttribute(name, value);
   }
-  setStyleText(style, text);
+  setStyleText(style, css);
   return style;
-}
-
-/** How the view reads the vault's files to copy them into a page (#11). */
-export interface LocalFiles {
-  /** A vault file's size in bytes, or null if there is no file at the path. */
-  size(path: string): number | null;
-  /**
-   * A vault file's bytes, or null if there is no file at the path. A file
-   * whose read fails is left out, as one that is missing.
-   */
-  readBinary(path: string): Promise<ArrayBuffer | null>;
-}
-
-/**
- * The types of the vault files that are copied into a page, by extension:
- * images, audio, video, text tracks, fonts, and scripts. The page's scripts
- * can read every file copied into it, so notes and other documents never are.
- */
-const COPIED_TYPES: Readonly<Record<string, string>> = {
-  apng: "image/apng",
-  avif: "image/avif",
-  bmp: "image/bmp",
-  gif: "image/gif",
-  ico: "image/x-icon",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  png: "image/png",
-  svg: "image/svg+xml",
-  webp: "image/webp",
-  aac: "audio/aac",
-  flac: "audio/flac",
-  m4a: "audio/mp4",
-  mp3: "audio/mpeg",
-  oga: "audio/ogg",
-  ogg: "audio/ogg",
-  opus: "audio/ogg",
-  wav: "audio/wav",
-  m4v: "video/mp4",
-  mp4: "video/mp4",
-  ogv: "video/ogg",
-  webm: "video/webm",
-  vtt: "text/vtt",
-  otf: "font/otf",
-  ttf: "font/ttf",
-  woff: "font/woff",
-  woff2: "font/woff2",
-  js: "text/javascript",
-  mjs: "text/javascript",
-};
-
-/** The largest file copied into a page, and the most that a page gets in all, in bytes. */
-export const COPY_FILE_LIMIT = 8_000_000;
-export const COPY_PAGE_LIMIT = 32_000_000;
-
-/**
- * Attributes holding the URL of a file that is copied into a page. Chromium
- * 150, in Obsidian 1.15.1, refuses a `data:` URL in an SVG `<use>`, so its
- * file is not copied (#196).
- */
-const COPIED_ATTRIBUTES = urlAttributes({
-  [HTML_NAMESPACE]: {
-    img: ["src", "srcset"],
-    source: ["src", "srcset"],
-    video: ["src", "poster"],
-    audio: ["src"],
-    track: ["src"],
-    input: ["src"],
-    script: ["src"],
-    ...BACKGROUND_ATTRIBUTES,
-  },
-  [SVG_NAMESPACE]: {
-    image: ["href", "xlink:href"],
-    feImage: ["href", "xlink:href"],
-    script: ["href", "xlink:href"],
-  },
-});
-
-/** What copying a page's local files did. */
-export interface CopiedFiles {
-  /** How many vault files were copied into the page. */
-  readonly copied: number;
-  /** How many were left out, in some places or all, because of the size limits. */
-  readonly leftOut: number;
-}
-
-/**
- * The order in which kinds of files get the page's limit: scripts and fonts,
- * which are small and which the page needs to work and to read as intended,
- * before images, and audio and video last.
- */
-function copyRank(type: string): number {
-  if (type === "text/javascript") return 0;
-  if (type.startsWith("font/")) return 1;
-  if (type === "text/vtt") return 2;
-  if (type.startsWith("image/")) return 3;
-  return 4;
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  // String.fromCharCode takes its arguments on the stack, so in chunks.
-  for (let start = 0; start < bytes.length; start += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
-  }
-  return btoa(binary);
-}
-
-/** A reference's absolute URL in, and the URL to put in its place out, or null to leave it. */
-type Visit = (url: string) => Promise<string | null>;
-
-/**
- * Turns references to vault files into `data:` URLs, which a frame with an
- * opaque origin loads (measured in #11). A first pass notes every reference;
- * the plan then gives the limits to them by kind and in document order, and
- * the second pass copies what the plan allows. Each reference counts against
- * the page's limit, as each holds its own copy, but each file is read once.
- */
-class FileCopier {
-  private readonly noted: { path: string; size: number; rank: number }[] = [];
-  /** How many references to each file the plan allows, and how many the second pass used. */
-  private readonly allowed = new Map<string, number>();
-  private readonly used = new Map<string, number>();
-  private readonly reads = new Map<string, Promise<string | null>>();
-  private readonly copiedPaths = new Set<string>();
-  private readonly leftOutPaths = new Set<string>();
-
-  constructor(
-    private readonly files: LocalFiles,
-    private readonly vaultUrl: string,
-  ) {}
-
-  /**
-   * The vault path and type of a URL's file, if it is one that is copied: by
-   * its extension, among the types' own names only, so that a file named
-   * `x.constructor` names no type (#200).
-   */
-  private target(url: string): { path: string; type: string } | null {
-    const path = vaultPath(url, this.vaultUrl);
-    if (path === null) return null;
-    const dot = path.lastIndexOf(".");
-    const extension = dot === -1 ? "" : path.slice(dot + 1).toLowerCase();
-    const type = Object.hasOwn(COPIED_TYPES, extension) ? COPIED_TYPES[extension] : undefined;
-    return type === undefined ? null : { path, type };
-  }
-
-  /** The first pass: notes a reference and leaves it as it is. */
-  // eslint-disable-next-line @typescript-eslint/require-await -- a Visit returns a promise
-  readonly note: Visit = async (url) => {
-    const target = this.target(url);
-    const size = target === null ? null : this.files.size(target.path);
-    if (target !== null && size !== null)
-      this.noted.push({ path: target.path, size, rank: copyRank(target.type) });
-    return null;
-  };
-
-  /** Decides which noted references are copied, within the limits. */
-  plan(): void {
-    let total = 0;
-    // Sorting is stable, so references of one kind keep document order.
-    for (const { path, size } of [...this.noted].sort((a, b) => a.rank - b.rank)) {
-      if (size > COPY_FILE_LIMIT || total + size > COPY_PAGE_LIMIT) {
-        this.leftOutPaths.add(path);
-        continue;
-      }
-      total += size;
-      this.allowed.set(path, (this.allowed.get(path) ?? 0) + 1);
-    }
-  }
-
-  /** The second pass: the `data:` URL for a reference the plan allows, keeping its fragment. */
-  readonly copy: Visit = async (url) => {
-    const target = this.target(url);
-    if (target === null) return null;
-    const used = this.used.get(target.path) ?? 0;
-    if (used >= (this.allowed.get(target.path) ?? 0)) return null;
-    this.used.set(target.path, used + 1);
-    let data = this.reads.get(target.path);
-    if (data === undefined) {
-      data = this.read(target.path, target.type);
-      this.reads.set(target.path, data);
-    }
-    const copied = await data;
-    if (copied === null) return null;
-    this.copiedPaths.add(target.path);
-    const hash = url.indexOf("#");
-    return hash === -1 ? copied : copied + url.slice(hash);
-  };
-
-  private async read(path: string, type: string): Promise<string | null> {
-    let bytes: ArrayBuffer | null;
-    try {
-      bytes = await this.files.readBinary(path);
-    } catch {
-      // As when the file went away after the first pass saw it.
-      return null;
-    }
-    return bytes === null ? null : `data:${type};base64,${base64(new Uint8Array(bytes))}`;
-  }
-
-  get result(): CopiedFiles {
-    return { copied: this.copiedPaths.size, leftOut: this.leftOutPaths.size };
-  }
-}
-
-/**
- * Visits the references in CSS, given the tokens that name resources
- * (`cssReferences`), putting what `visit` returns in their place.
- */
-async function visitCssUrls(
-  css: string,
-  baseUrl: string,
-  visit: Visit,
-  turns: Turns,
-  references: readonly CssToken[],
-): Promise<string> {
-  let result = "";
-  let cursor = 0;
-  for (const match of references) {
-    await turns.step(RESOLVING);
-    const written = css.slice(match.start, match.end);
-    const reference = match.value;
-    const absolute =
-      reference === "" || reference.startsWith("#") ? null : resolve(reference, baseUrl);
-    const replaced = absolute === null ? null : await visit(absolute);
-    result +=
-      css.slice(cursor, match.start) +
-      (replaced === null ? written : referenceText(match, replaced));
-    cursor = match.end;
-  }
-  return result + css.slice(cursor);
-}
-
-/** Visits each URL of a `srcset`, keeping its descriptors. */
-async function visitSrcset(
-  srcset: string,
-  baseUrl: string,
-  visit: Visit,
-  turns: Turns,
-): Promise<string> {
-  let result = "";
-  let cursor = 0;
-  for (const match of srcset.matchAll(SRCSET_URL)) {
-    await turns.step(RESOLVING);
-    const [whole, comma, space, url] = match;
-    const absolute = resolve(url, baseUrl);
-    const replaced = absolute === null ? null : await visit(absolute);
-    result +=
-      srcset.slice(cursor, match.index) +
-      (replaced === null ? whole : `${comma}${space}${replaced}`);
-    cursor = match.index + whole.length;
-  }
-  return result + srcset.slice(cursor);
-}
-
-/**
- * The references that copying files finds (`cssReferences`) in each text of
- * a `<style>`, which preparing has closed, and of a `style` attribute, read
- * closed (`declarationTokens`), which the first pass keeps for the second.
- */
-interface ReferenceScans {
-  readonly sheets: Map<string, readonly CssToken[]>;
-  readonly declarations: Map<string, readonly CssToken[]>;
-}
-
-/**
- * Visits the references to files that a page's images, media, fonts, and
- * scripts load, in document order: their attributes, then `<style>` elements
- * and `style` attributes, which resolve against their own base
- * (`PageRoot.parsedBase`), of the `<style>` elements that apply only. The
- * attributes resolve against the copy's `<base>`: preparing made absolute
- * those that resolve otherwise before a later `<base>` (`prepareReferences`).
- * A reference that `visit` gives a URL for gets it.
- */
-async function visitFileReferences(
-  { node: root, parsedBase, preferred }: PageRoot,
-  baseUrl: string,
-  visit: Visit,
-  turns: Turns,
-  scans: ReferenceScans,
-): Promise<void> {
-  // Both passes visit the same references, and only those are kept between
-  // them: a whole scan holds an object for every few bytes of CSS.
-  const urls = async (css: string, declarations: boolean): Promise<readonly CssToken[]> => {
-    const kept = declarations ? scans.declarations : scans.sheets;
-    let found = kept.get(css);
-    if (!found) {
-      const tokens = declarations ? declarationTokens(css) : await turns.run(scanTokens(css));
-      found = await turns.run(scanReferences(tokens));
-      kept.set(css, found);
-    }
-    return found;
-  };
-  for (const [element, names] of COPIED_ATTRIBUTES.elements(root)) {
-    await turns.step(RESOLVING);
-    for (const name of names) {
-      const value = element.getAttribute(name);
-      if (value === null) continue;
-      const reference = stripSpaces(value);
-      if (reference === "") continue;
-      if (name === "srcset") {
-        const replaced = await visitSrcset(value, baseUrl, visit, turns);
-        if (replaced !== value) element.setAttribute(name, replaced);
-        continue;
-      }
-      const absolute = resolve(reference, baseUrl);
-      const replaced = absolute === null ? null : await visit(absolute);
-      if (replaced !== null) element.setAttribute(name, replaced);
-    }
-  }
-  for (const style of styleElements(root, preferred)) {
-    const css = styleText(style);
-    const references = await urls(css, false);
-    const replaced = await visitCssUrls(css, parsedBase(style), visit, turns, references);
-    if (replaced !== css) setStyleText(style, replaced);
-  }
-  for (const element of root.querySelectorAll("[style]")) {
-    await turns.step(RESOLVING);
-    const css = element.getAttribute("style") ?? "";
-    const references = await urls(css, true);
-    const replaced = await visitCssUrls(css, parsedBase(element), visit, turns, references);
-    if (replaced !== css) element.setAttribute("style", replaced);
-  }
-}
-
-/**
- * Copies the vault files that a page's images, media, fonts, and scripts
- * refer to into the page as `data:` URLs, for a page with scripts on, which
- * cannot load them otherwise. Other references stay as they are. The roots
- * share the page's limits, in their order: the document, then the content of
- * each template.
- */
-async function copyReferencedFiles(
-  roots: readonly PageRoot[],
-  baseUrl: string,
-  files: LocalFiles,
-  vaultUrl: string,
-  turns: Turns,
-): Promise<CopiedFiles> {
-  const copier = new FileCopier(files, vaultUrl);
-  const scans: ReferenceScans = { sheets: new Map(), declarations: new Map() };
-  for (const root of roots) await visitFileReferences(root, baseUrl, copier.note, turns, scans);
-  copier.plan();
-  for (const root of roots) await visitFileReferences(root, baseUrl, copier.copy, turns, scans);
-  return copier.result;
 }
 
 export interface PageOptions {
   /** A stylesheet for pages without styles of their own (see reading.ts). */
   readonly readingStyle?: string;
-  /**
-   * Copies the page's local images, media, fonts, and scripts into it, for a
-   * page with scripts on (#11).
-   */
-  readonly copyFiles?: LocalFiles;
-  /**
-   * Whether the frame runs scripts: its parser then reads the content of a
-   * `<noscript>` as text (`parsePage`).
-   */
-  readonly scripts?: boolean;
-  /**
-   * Declares the page's shadow roots open, so that the view's link listeners
-   * see the links inside them, and marks where each is declared, so that the
-   * split view finds its source lines (`SHADOW_ROOT_MARK`), for a page with
-   * scripts off, which has no scripts that could tell the difference.
-   */
-  readonly openShadowRoots?: boolean;
-  /**
-   * Makes the page inert until the view, having added its link listeners,
-   * removes the attribute from its root, for a page with scripts off. Each
-   * document that the frame shows starts from the copy, and the frame loads
-   * the copy again whenever Obsidian moves the tab to another tab group or
-   * window; until the view finds the new document, an inert page cannot be
-   * clicked, focused, or reached with keys. On Chromium 135 to 141 a page's
-   * own CSS can override `inert` (#127), so this is a backstop, not the
-   * protection: the view watches each new document as soon as it exists.
-   */
-  readonly inertUntilWatched?: boolean;
   /**
    * Whether the copy is no longer wanted, as when its view has closed:
    * preparing it then ends with a `StoppedError`, at its next turn or before
@@ -2426,8 +1755,6 @@ export interface PreparedPage {
   readonly html: string;
   /** Whether the page has styles of its own, which the reading style leaves alone. */
   readonly ownStyles: boolean;
-  /** What copying the page's local files did, when the options asked for it. */
-  readonly copiedFiles?: CopiedFiles;
   /**
    * Whether preparing made the copy's root inert, which the view then removes.
    * A page whose root is inert itself stays as it is.
@@ -2529,78 +1856,6 @@ function keepFirstLineFeeds(root: ParentNode): void {
 }
 
 /**
- * Which of the comments that `parsePage` puts in a page are the only child of
- * an HTML `<noscript>`, by their numbers.
- */
-function placedComments(doc: Document, key: string): Set<number> {
-  const placed = new Set<number>();
-  for (const root of [doc, ...templates(doc).map(({ content }) => content)]) {
-    const comments = (root.ownerDocument ?? doc).createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-    for (let node = comments.nextNode(); node !== null; node = comments.nextNode()) {
-      const { data, parentElement: parent } = node as Comment;
-      if (
-        data.startsWith(`${key} `) &&
-        parent?.localName === "noscript" &&
-        parent.namespaceURI === HTML_NAMESPACE &&
-        parent.childNodes.length === 1
-      )
-        placed.add(Number(data.slice(key.length + 1)));
-    }
-  }
-  return placed;
-}
-
-/**
- * A page's tree as its frame builds it, with what puts back the text that the
- * tree leaves out. `DOMParser` parses with scripting disabled, as a frame with
- * scripts off does: a `<noscript>` holds elements, and one in a `<head>` ends
- * at the first that it may not hold. A frame with scripts on reads its content
- * as text, which loads and applies nothing (#148). So for such a frame, a
- * comment stands for each content while the page is parsed, prepared, and
- * serialized, and `restore` puts the source's text in its place in the copy.
- *
- * The contents are found in the source (`noscriptContents`), before the page's
- * tree is known. A comment that is then not the only child of an HTML
- * `<noscript>`, as in SVG, where one is an element like any other, stands for
- * markup that the frame reads as such. So the page is parsed again with that
- * content as written, and, if another comment is misplaced then, with all of
- * them, so that a page is parsed at most three times. A `<noscript>` inside
- * content that is put back so, or that the source does not show as one, as in
- * an SVG `<title>`, is prepared as with scripts off.
- */
-function parsePage(
-  html: string,
-  scripts: boolean,
-): { doc: Document; restore: (copy: string) => string } {
-  const parse = (text: string) => new DOMParser().parseFromString(text, "text/html");
-  // Random, so that nothing else in the copy can hold a comment like these.
-  const key = window.crypto.randomUUID();
-  let contents = scripts && /<noscript/i.test(html) ? noscriptContents(html) : [];
-  for (let attempt = 0; contents.length > 0; attempt++) {
-    let text = "";
-    let cursor = 0;
-    for (const [index, { start, end }] of contents.entries()) {
-      text += `${html.slice(cursor, start)}<!--${key} ${index}-->`;
-      cursor = end;
-    }
-    const doc = parse(text + html.slice(cursor));
-    const placed = placedComments(doc, key);
-    if (placed.size === contents.length) {
-      const taken = contents;
-      const comment = new RegExp(`<!--${key} (\\d+)-->`, "g");
-      const restore = (copy: string) =>
-        copy.replace(comment, (_, index: string) => {
-          const { start, end } = taken[Number(index)];
-          return html.slice(start, end);
-        });
-      return { doc, restore };
-    }
-    contents = attempt === 0 ? contents.filter((_, index) => placed.has(index)) : [];
-  }
-  return { doc: parse(html), restore: (copy) => copy };
-}
-
-/**
  * Whether a page has a stylesheet of its own that Chromium applies: a <style>
  * or a stylesheet link, as preparation finds them, of the stylesheet set that
  * applies (`preferredSet`). A page whose only ones do not apply shows as it
@@ -2640,7 +1895,7 @@ export async function preparePage(
   options: PageOptions = {},
 ): Promise<PreparedPage> {
   const turns = new Turns(options.stopped);
-  const { doc, restore } = parsePage(html, options.scripts === true);
+  const doc = new DOMParser().parseFromString(html, "text/html");
   const { doctype, documentElement: root, head } = doc;
   // The page's tree is prepared outside its document. In one, also in one
   // that nothing shows, Chromium parses the stylesheet of a <style> that is
@@ -2674,8 +1929,7 @@ export async function preparePage(
   for (const { content } of found)
     if (content.firstElementChild !== null)
       roots.push({ node: content, parsedBase, preferred: EVERY_SET });
-  // The roots share the page's stylesheet limits, in their order, as they
-  // share its copy limits.
+  // The roots share the page's stylesheet limits, in their order.
   const budget = new StylesheetBudget(context);
   for (const part of roots) {
     await turns.run(prepareReferences(part.node, part.parsedBase, baseUrl, context, budget));
@@ -2683,25 +1937,26 @@ export async function preparePage(
     await inlineStylesheets(part, baseUrl, context, budget, turns);
   }
 
-  // After locating and copying, so that the references are final.
-  const copiedFiles = options.copyFiles
-    ? await copyReferencedFiles(roots, baseUrl, options.copyFiles, context.vaultUrl, turns)
-    : undefined;
-
-  // A refresh would navigate the frame away from the copy, past the policy
-  // below, which governs what the page loads but not where it navigates.
-  // Chromium acts on one only in the document's tree, not in a shadow root.
-  for (const refresh of tree.querySelectorAll("meta[http-equiv]")) {
-    if (refresh.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") refresh.remove();
+  // What the policy below does not govern: a refresh would navigate the frame
+  // away from the copy, and hints have Chromium look up the servers that the
+  // page names, or connect to them (#252). Chromium acts on a <meta> only in
+  // the document's tree, not in a shadow root. What the page's frames hold is
+  // not prepared, so their own hints stay (SECURITY.md).
+  for (const meta of tree.querySelectorAll("meta[http-equiv]")) {
+    const pragma = meta.getAttribute("http-equiv")?.trim().toLowerCase();
+    if (pragma === "refresh" || pragma === "x-dns-prefetch-control") meta.remove();
+  }
+  for (const { node } of roots) {
+    for (const link of node.querySelectorAll("link[href]"))
+      if (linkTypes(link).some((type) => type === "dns-prefetch" || type === "preconnect"))
+        link.removeAttribute("href");
   }
   for (const { node } of roots) keepFirstLineFeeds(node);
-  if (options.openShadowRoots) {
-    // A comment's text is in the source as it is, so only a page whose source
-    // has the mark's text can have a comment with it.
-    if (html.includes(SHADOW_ROOT_MARK)) changeMarkComments(roots.map(({ node }) => node));
-    openShadowRoots(found);
-  }
-  const madeInert = options.inertUntilWatched === true && !root.hasAttribute("inert");
+  // A comment's text is in the source as it is, so only a page whose source
+  // has the mark's text can have a comment with it.
+  if (html.includes(SHADOW_ROOT_MARK)) changeMarkComments(roots.map(({ node }) => node));
+  openShadowRoots(found);
+  const madeInert = !root.hasAttribute("inert");
   if (madeInert) root.setAttribute("inert", "");
 
   const policy = doc.createElement("meta");
@@ -2719,5 +1974,5 @@ export async function preparePage(
   }
 
   const start = doctype === null ? "" : `${new XMLSerializer().serializeToString(doctype)}\n`;
-  return { html: start + restore(root.outerHTML), ownStyles, copiedFiles, madeInert };
+  return { html: start + root.outerHTML, ownStyles, madeInert };
 }

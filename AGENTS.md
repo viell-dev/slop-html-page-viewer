@@ -181,12 +181,12 @@ Record material settings decisions and their rationale in the owning issue or pu
 
 - `src/main.ts`: the plugin's entry point, which registers its view, commands, settings, and
   extensions.
-- `src/view.ts`: the view: its lifecycle, toolbar, frame and sandbox selection, and the split view's
-  following. `src/find-bar.ts` holds its find bar's state, and `src/buttons.ts` the buttons of both.
+- `src/view.ts`: the view: its lifecycle, toolbar, sandboxed frame, and the split view's following.
+  `src/find-bar.ts` holds its find bar's state, and `src/buttons.ts` the buttons of both.
 - `src/source.ts`: the source's tokenizer, highlighting, and start tags. It shows every file's text
   unchanged.
-- `src/document.ts`: the rendered copy, resource paths, stylesheets, and optional local-file copying.
-  `src/css.ts` scans CSS for it, and `src/turns.ts` gives the window turns meanwhile.
+- `src/document.ts`: the rendered copy, resource paths, and stylesheets. `src/css.ts` scans CSS for
+  it, and `src/turns.ts` gives the window turns meanwhile.
 - `src/reading.ts`, `src/links.ts`, `src/find.ts`, `src/split.ts`, and `src/scrolling.ts`: reading
   style, navigation, search, synchronized scrolling, and a page's place across a tab's move.
 - `src/settings.ts` and `src/extensions.ts`: saved settings, controls, and extension registration.
@@ -201,25 +201,18 @@ change. [CONTRIBUTING.md](./CONTRIBUTING.md#checks) explains the test commands a
 ### Constraints that need host verification
 
 - Preserve the [security model](./SECURITY.md#security-model). Render a prepared copy through
-  `srcdoc`; never combine scripts with same-origin access. Resource rewriting changes only that
-  copy: the source view must retain the original text, without generated `data:` URLs.
-- Obsidian's origin is needed to load vault files, and its inherited policy permits only inline
-  styles apart from Google Fonts. Linked vault stylesheets therefore become inline styles.
-  Read only `.css` files as stylesheets: scripts can read everything copied into the page.
-- With scripts on, the frame has an opaque origin. In Obsidian it loads copied `data:` URLs but
-  cannot load `blob:` URLs created by the host window. Obsidian's main process serves vault files
-  to a frame by the origin it last recorded for the frame, which changes only when it processes
-  the commit of the frame's page. Build the frame detached, with its sandbox, and only then insert
-  it. A frame inserted without one is recorded with Obsidian's origin. On Obsidian 1.5.3, unlike
-  1.15.1, its `srcdoc` page commits under that record: until the main process processes the
-  commit, it would serve any vault file that a page with scripts on asks for
-  ([#83](https://github.com/viell-dev/slop-html-page-viewer/issues/83)). Keep the allowed file
-  types and per-file and per-page copy limits enforced. Recheck origin and resource behavior in
-  Obsidian when the host changes; [#7](https://github.com/viell-dev/slop-html-page-viewer/issues/7)
-  and [#11](https://github.com/viell-dev/slop-html-page-viewer/issues/11) hold the measurements.
-- Host-installed link listeners work with scripts off. Finding in the page and synchronizing its
-  scroll require access to its document; scripts on removes that access. Scroll synchronization
-  covers pages that scroll as a whole, not independently scrolling regions.
+  `srcdoc`, in a frame that is built detached with its sandbox and only then inserted. Never grant
+  `allow-scripts`: the page has Obsidian's origin, so its scripts could reach Obsidian and the
+  vault. Resource rewriting changes only the copy: the source view must retain the original text.
+- Obsidian's origin is needed to load vault files, to follow links, to find in the page, and to
+  synchronize its scroll, which covers pages that scroll as a whole, not independently scrolling
+  regions. Obsidian's inherited policy permits only inline styles apart from Google Fonts, so linked
+  vault stylesheets become inline styles. Read only `.css` files as stylesheets.
+- The copy's own policy limits it to the vault's files and what the page holds itself. Keep the web
+  out of it, and out of what a policy does not govern, such as hints for name lookups
+  ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)). Another HTML file in a
+  frame would be a document without the copy's policy, so none loads. Recheck origin and resource
+  behavior in Obsidian when the host changes.
 - Extension registration uses Obsidian's undeclared view registry. Never take another view's
   extension, and release only extensions still owned by this viewer. Without the registry,
   fall back to registering once through the public API.

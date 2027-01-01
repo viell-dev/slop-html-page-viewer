@@ -8,27 +8,30 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
 
 ## Unreleased
 
+- Pages never run scripts: the toolbar's **Scripts** button and the settings **Scripts when a page
+  opens** and **Local files with scripts on** are gone, and a saved choice of theirs is ignored. A
+  page also loads nothing from the web: it shows the vault's files and what it holds itself, and no
+  image, font, stylesheet, media, or frame that it names on the web, Google Fonts among them.
+  Another HTML file of the vault in a frame does not show either. Links to the web still open
+  outside Obsidian (#252).
 - A page that scrolls as a whole keeps its place when Obsidian shows its tab again after hiding it,
   as after another tab of its tab group or a collapsed sidebar, instead of showing from its top. In
   the split view, both sides go back where they were and stay in step. Before, the page went to its
   top, and where the source's long lines wrap, as they do by default, the source came back a few
-  lines away and the page followed it there, further at each switch. A page with scripts on still
-  shows from its top, since the viewer cannot reach it (#178).
+  lines away and the page followed it there, further at each switch (#178).
 - A linked or imported stylesheet in another folder than the page shows the images that it names
   with strings in `image-set()` or `-webkit-image-set()`, such as
-  `image-set("icon.png" 1x, "icon@2x.png" 2x)`, from its own folder, as browsers do, instead of
-  from the page's folder. With **Local files with scripts on**, the files of such strings are copied
-  into the page, also from the page's own `<style>` elements and `style` attributes (#179).
+  `image-set("icon.png" 1x, "icon@2x.png" 2x)`, from its own folder, as browsers do, instead of from
+  the page's folder (#179).
 - A page whose `<base>` comes after its styles, such as at the end of its `<head>`, shows the
   images and fonts that its `<style>` elements, stylesheet links, imports, and `style` attributes
   before the `<base>` name from its own folder, as browsers do, instead of from the `<base>`'s
   folder. A `<base>` inside SVG, or one with a `data:` or `javascript:` URL, which browsers ignore,
   no longer changes where the page's files come from (#185).
-- The viewer reads and copies only the stylesheets that browsers apply: untitled ones, and the
-  titled ones of the page's preferred set, which the page's first title or a
-  `<meta http-equiv="Default-Style">` names. A titled `<style>` or stylesheet link of another set
-  keeps its text or stays a link, and an `alternate stylesheet` link with the preferred set's title
-  now applies, as in browsers (#169).
+- The viewer reads only the stylesheets that browsers apply: untitled ones, and the titled ones of
+  the page's preferred set, which the page's first title or a `<meta http-equiv="Default-Style">`
+  names. A titled `<style>` or stylesheet link of another set keeps its text or stays a link, and an
+  `alternate stylesheet` link with the preferred set's title now applies, as in browsers (#169).
 - When Obsidian shows a tab again after its pane changed width while the tab was hidden, as when a
   sidebar opened or closed meanwhile, a page that scrolls as a whole shows the part that was at its
   top, and the split view's source the line that was at its top, instead of going back as far down
@@ -42,12 +45,9 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
   lines wrap there, instead of going back as far down as it was scrolled, which showed other lines.
   The split view's source keeps its line too where its tab hides or moves within a tenth of a
   second of a scroll (#189).
-- After a move to another window, the **Source** view's source, and the split view's with scripts
-  on, show the line that was at the source's top also where the window changes its layout before
-  Chromium reports that Obsidian put the source back, instead of lines near it (#218).
-- With scripts on, the split view's source shows the line that was at its top, too, when its tab
-  moves to another tab group or window or shows again after its pane changed width while the tab was
-  hidden, instead of going back as far down as it was scrolled, which showed other lines (#204).
+- After a move to another window, the **Source** view shows the line that was at its top also where
+  the window changes its layout before Chromium reports that Obsidian put the source back, instead
+  of lines near it (#218).
 - A tab shown only for a moment, as while stepping through a tab group's tabs, and shown again soon
   after at another width, shows the part of its page that was at its top. Now and then, it went back
   as far down as it was scrolled instead, which showed another part (#201).
@@ -55,20 +55,19 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
   leads, as when Obsidian shows a hidden tab again. Where that was the source, it keeps its line
   and the page follows it, instead of the page leading, which took the source to other lines among
   the many short lines of a long `<head>` (#195).
-- A page whose stylesheets import each other many times opens in moments instead of keeping
-  Obsidian from responding for seconds to hours: for each page, the viewer follows at most 1,000
-  links and imports of vault stylesheets and copies at most 16 million characters of their text,
-  and leaves the rest as links and imports, which do not apply. The page's repeated links and
-  imports of a stylesheet that it has copied whole, as components with shadow DOM have, count only
-  the text that they add, and those of a missing stylesheet nothing. It reads each stylesheet file
-  once per page (#154).
+- A page whose stylesheets import each other many times opens in moments instead of keeping Obsidian
+  from responding for seconds to hours: for each page, the viewer follows at most 1,000 links and
+  imports of vault stylesheets and copies at most 16 million characters of their text, and leaves
+  out the rest. The page's repeated links and imports of a stylesheet that it has copied whole, as
+  components with shadow DOM have, count only the text that they add, and those of a missing
+  stylesheet nothing. It reads each stylesheet file once per page (#154).
 - The page's 16 million characters of stylesheets count each stylesheet's text as preparing writes
-  it, closed at its end and with its URLs and imports made absolute, so that a stylesheet of many
-  short `url()`s no longer takes the copy to several times that. A stylesheet that would pass the
-  limit so rewritten stays a link or import, which does not apply, and is not prepared again for a
-  repeat of its link or import. Once preparing such stylesheets has reached 32 million characters
-  of them, the page gets no further stylesheet, also one that would fit. A page's own `<style>`
-  keeps its `url()`s as written, which resolve as before (#177).
+  it, closed at its end and with its URLs made absolute, so that a stylesheet of many short `url()`s
+  no longer takes the copy to several times that. A stylesheet that would pass the limit so
+  rewritten is left out, and is not prepared again for a repeat of its link or import. Once
+  preparing such stylesheets has reached 32 million characters of them, the page gets no further
+  stylesheet, also one that would fit. A page's own `<style>` keeps its `url()`s as written, which
+  resolve as before (#177).
 - In the split view, scrolling the source right after its tab moves to another tab group or window,
   before the page shows again or as it does, is no longer undone: the page follows the source,
   instead of sending it back to where the page was. On Obsidian 1.5.3, the source is back in its
@@ -76,19 +75,17 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
   find bar shows its matches again without scrolling to the current one. In the split view and the
   **Source** view, the reader's scroll of the source to its start is no longer undone by a layout
   change or a resize that comes before Chromium reports it (#157).
-- The viewer reads and copies only for the `<style>` and stylesheet `<link>` elements that browsers
-  apply. A `<style>` of another type, such as `text/x-scss` or `text/css; charset=utf-8`, keeps
-  its text as written, and a disabled link or one of another type, such as `text/plain`, stays a
-  link instead of becoming a `<style>` whose rules applied. A page whose only stylesheets are such
-  elements shows in Obsidian's theme. A disabled link that a page's scripts enable later stays
-  without its stylesheet (#147).
+- The viewer reads only for the `<style>` and stylesheet `<link>` elements that browsers apply. A
+  `<style>` of another type, such as `text/x-scss` or `text/css; charset=utf-8`, keeps its text as
+  written, and a disabled link or one of another type, such as `text/plain`, stays a link instead of
+  becoming a `<style>` whose rules applied. A page whose only stylesheets are such elements shows in
+  Obsidian's theme (#147).
 - A `<style>` or a linked stylesheet that ends in an import without its `;` now imports its file,
   and an unquoted `url(` at the end of a linked stylesheet loads from the stylesheet's folder, as
   CSS ends each stylesheet on its own. A page's link and import of the same stylesheet then count
   once toward its stylesheet limits (#155).
-- In the **Source** view, and in the split view with scripts on, the find bar highlights its
-  matches again after its tab moves to another tab group or window, and the source stays as far as
-  it was scrolled. Before, the highlights were
+- In the **Source** view, the find bar highlights its matches again after its tab moves to another
+  tab group or window, and the source stays as far as it was scrolled. Before, the highlights were
   gone, while the bar still counted the matches (#162). The find bar's own scroll of the source to
   its start, to a match on its first lines, is no longer undone by a layout change or a resize that
   comes before Chromium reports it (#167).
@@ -96,14 +93,10 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
   now apply, in the layer order that their imports give. So do imports with support conditions,
   such as `supports(display: grid)`, on Obsidian versions whose Chromium applies them; Obsidian
   1.5.3's never does. Imports with a scope still do not apply, as in Chromium (#151).
-- An import of Google Fonts, an import into a cascade layer, or one with conditions that the
-  viewer does not read, such as a scope, now counts after a page's imports of vault stylesheets,
-  also inside a stylesheet imported with conditions, such as `@import "fonts.css" screen;`. The
-  viewer puts it in a `<style>` element of its own, with the rules after it, which keeps each
-  rule's place in the cascade; selectors that count elements and the page's scripts see the new
-  element. A stylesheet imported into a layer declares the layer where its import is, also when it
-  holds nothing that would. `<!--` and `-->` in an imported stylesheet no longer
-  keep its rules from applying inside the conditions of its import (#152).
+- An import into a cascade layer declares the layer where the import is also when its stylesheet is
+  empty, missing, or on the web, and after a page's imports of other vault stylesheets, so that the
+  layers keep their order. `<!--` and `-->` in an imported stylesheet no longer keep its rules from
+  applying inside the conditions of its import (#152).
 - After a tab moves to another window, Enter pressed right after typing in the find bar goes on
   from the match that it shows, instead of the search of what was typed taking the bar back to the
   first match a moment later. After the tab moves out of a window that then closes, the find bar
@@ -111,43 +104,32 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
 - On Obsidian 1.5.3, the split view's two sides stay in step after its tab moves to a new window,
   instead of ending a line or two apart once Obsidian's styles have arrived in the window. A source
   that the reader has scrolled by then stays at their line, and the page follows it (#165).
-- A page whose `<base>` comes after its images, video, audio, text tracks, frames, scripts, or SVG
-  `<use>` and `<image>` shows them from its own folder, instead of from the `<base>`'s folder. With
-  **Local files with scripts on**, their files are copied from there. Browsers show images, frames,
-  scripts, and SVG `<use>` so in every page, and image inputs, posters, video, audio, text tracks,
-  and SVG `<image>` in a longer page or one with a script before the `<base>`; in a short page,
-  they show those from the `<base>`'s folder, as the viewer did before (#187).
+- A page whose `<base>` comes after its images, video, or audio, or SVG `<image>`, shows them from
+  its own folder, instead of from the `<base>`'s folder. Browsers show images so in every page, and
+  image inputs, posters, video, audio, text tracks, and SVG `<image>` in a longer page or one with a
+  script before the `<base>`; in a short page, they show those from the `<base>`'s folder, as the
+  viewer did before (#187).
 - A `<link>` whose `rel` joins `stylesheet` to another word with a no-break space or another space
   that HTML does not split on, which browsers do not load, no longer has its stylesheet read and
-  applied. With **Local files with scripts on**, a file whose URL starts or ends with such a space,
-  or holds one in a `srcset`, is copied by that name, not by the name without the space (#192).
+  applied (#192).
 - The page's limit of 16 million characters of stylesheets also counts what writing them as HTML
-  adds, such as a `"` in a `media` attribute, which could make the copy six times as long (#183),
+  adds, such as for a `&` in an SVG `<style>`, which could make the copy five times as long (#183),
   and what the viewer adds to the page's own markup: the addresses of files found by name, those
   made absolute before a page's `<base>`, and tooltips. Before, a short page in a folder with a long
   name could make a copy hundreds of times as long, which took long to show (#184).
 - Obsidian responds while the viewer prepares a page with large stylesheets or many images and
   links, instead of only once it is prepared, such a page opens sooner, and the viewer stops
   preparing a page once its tab closes or shows something else (#158).
-- In the split view with scripts off, a page shows where the reader scrolled its source before it
-  first showed, as while the viewer prepares it, instead of from its top (#215).
-- With scripts on, the content of a page's `<noscript>` elements stays text, as in browsers: the
-  viewer no longer reads and copies files for it, which took from the limits of what the page
-  shows, no longer shows an image of a `<noscript>` in the `<head>`, and applies the stylesheets
-  that the first title outside it names. The empty line that starts a `<pre>` or a `<textarea>`
-  shows, with scripts on or off (#148).
+- In the split view, a page shows where the reader scrolled its source before it first showed, as
+  while the viewer prepares it, instead of from its top (#215).
+- The empty line that starts a `<pre>` or a `<textarea>` shows (#148).
 - A `style` attribute that ends inside a `url(`, or inside a string in `image-set()`, as in
   `style='background-image: url("icon.png'`, which browsers close and load, shows its image from the
-  page's folder before a later `<base>`, finds it by name, and with **Local files with scripts on**
-  copies its file (#194).
-- With **Local files with scripts on**, a page that names a vault file whose extension is
-  `constructor` or `__proto__` shows, instead of the message that the viewer is unable to prepare
-  it (#200).
+  page's folder before a later `<base>`, and finds it by name (#194).
 - A page whose `<base>` comes after `background` attributes, of its `<body>` or of tables and their
-  parts, or after SVG `<feImage>` and `<script>` elements, shows their images from its own folder,
-  as browsers do in a longer page, instead of from the `<base>`'s folder. Their names that do not
-  resolve as paths are found by name, and with **Local files with scripts on** their files are
-  copied, so that such backgrounds and filter images show, and such scripts run (#198).
+  parts, or after SVG `<feImage>` elements, shows their images from its own folder, as browsers do
+  in a longer page, instead of from the `<base>`'s folder. Their names that do not resolve as paths
+  are found by name, so that such backgrounds and filter images show (#198).
 - The tooltip of a link whose `href` starts or ends with a no-break space, or another space that
   HTML keeps in a URL, names the file that a click on it opens, whose name has that space, instead
   of a file without it. A click hands Obsidian's link resolution the reference with only the ASCII

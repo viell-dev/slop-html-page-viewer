@@ -99,7 +99,7 @@ describe("finding text in a page", () => {
     ]);
   });
 
-  it("finds a canvas's fallback text, which a page with scripts off shows", () => {
+  it("finds a canvas's fallback text, which a page without scripts shows", () => {
     assert.deepEqual(texts("<canvas>Chart <b>of</b> sales</canvas>", "chart of sales"), [
       "Chart of sales",
     ]);
@@ -135,8 +135,8 @@ describe("finding text in a page", () => {
     assert.equal(findRanges(pageRuns(doc), "shown").ranges.length, 3);
   });
 
-  it("finds the text of noscript, which a page with scripts off shows", () => {
-    // With scripts off, the parser reads noscript's contents as markup.
+  it("finds the text of noscript, which a page without scripts shows", () => {
+    // Without scripting, the parser reads noscript's contents as markup.
     const doc = new DOMParser().parseFromString(
       "<noscript><p>Enable JavaScript</p></noscript>",
       "text/html",
@@ -507,15 +507,6 @@ describe("the find bar", () => {
     assert.equal(input(view).value, "saved");
     button(view, "Source").click();
     assert.equal(count(view), "1 of 1");
-  });
-
-  it("says that it finds only in the source view while scripts are on", async () => {
-    const harness = await Harness.load({ scriptsOn: true });
-    const view = harness.newView();
-    harness.open(view, "Notes.html", PAGE);
-    await settle();
-    button(view, "Find in page").click();
-    assert.equal(count(view), "Find works in the source view while scripts are on.");
   });
 
   // Obsidian takes a moved tab's elements out of the page and inserts them

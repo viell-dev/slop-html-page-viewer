@@ -65,6 +65,7 @@ note need those files too; they are not needed to view this page and image.
 
 Use **Source** to read the HTML or **Split** to see it beside the preview. Neither view edits the
 file. Keep scripts off for ordinary saved pages; see [Limits](#limits) before enabling them.
+**Unreleased (#252):** the toolbar has no **Scripts** button, as pages never run scripts.
 
 ## What it does
 
@@ -91,35 +92,23 @@ file. Keep scripts off for ordinary saved pages; see [Limits](#limits) before en
   before any `;`, trimmed of spaces, is empty or `text/css` in any case, such as
   `TEXT/CSS ; charset=utf-8`. Other types, such as `text/x-scss`, keep another stylesheet language
   in the page for its scripts. A page whose only stylesheets are such elements shows as a page
-  without styles of its own. A disabled link that the page's scripts enable later stays without its
-  stylesheet, as the viewer's frame loads no linked stylesheets but Google Fonts
-  ([#147](https://github.com/viell-dev/slop-html-page-viewer/issues/147)).
+  without styles of its own ([#147](https://github.com/viell-dev/slop-html-page-viewer/issues/147)).
 
-  **Unreleased (#169):** the viewer also reads only the titled stylesheets that Chromium applies.
-  In the page itself, an untitled `<style>` or stylesheet link applies, and a titled one only with
-  the title of the preferred set: the first title of a `<style>` or a stylesheet link, also one
-  whose file is missing, or the content of a `<meta http-equiv="Default-Style">` before it. An
-  `alternate stylesheet` link applies only with that title. In shadow DOM, titles do not matter,
-  and no alternate link applies. The others stay as the page has them, and nothing is read or
-  copied for them; a page whose script switches to another set gets none of that set's linked
-  stylesheets, and its `<style>` elements without their imports
-  ([#169](https://github.com/viell-dev/slop-html-page-viewer/issues/169)).
-
-  **Unreleased (#148):** with scripts on, a `<noscript>` holds text, as in browsers: the viewer
-  reads and copies nothing for it, nothing in it shows, and its stylesheets' titles name no set.
-  Version 0.6.0 prepares its content with scripts on too, so that files which the page never shows
-  take from its copy limits, and shows an image of a `<noscript>` in the `<head>`. With scripts off,
-  its content shows, as before
-  ([#148](https://github.com/viell-dev/slop-html-page-viewer/issues/148)).
+  **Unreleased (#169):** the viewer also reads only the titled stylesheets that Chromium applies. In
+  the page itself, an untitled `<style>` or stylesheet link applies, and a titled one only with the
+  title of the preferred set: the first title of a `<style>` or a stylesheet link, also one whose
+  file is missing, or the content of a `<meta http-equiv="Default-Style">` before it. An
+  `alternate stylesheet` link applies only with that title. In shadow DOM, titles do not matter, and
+  no alternate link applies. The others stay as the page has them, and nothing is read or copied for
+  them ([#169](https://github.com/viell-dev/slop-html-page-viewer/issues/169)).
 
   **Unreleased (#192):** a link is a stylesheet link only when a space, tab, line feed, or form feed
   separates `stylesheet` from the other words of its `rel`, as HTML splits it. With a no-break space
   or another space between them, the words are one, browsers load nothing, and the viewer reads
   nothing for it; version 0.6.0 reads and applies such a link. A URL attribute keeps such a space at
-  its start or end, and a `srcset` one inside a URL, as browsers read them, so that with **Local
-  files with scripts on** the file of that name is copied, not one without the space. Obsidian 1.5.3
-  splits `rel` only at spaces and line feeds, so there a link with a tab, a form feed, or a carriage
-  return written as `&#13;` in its `rel` applies in the viewer but not in a browser
+  its start or end, and a `srcset` one inside a URL, as browsers read them. Obsidian 1.5.3 splits
+  `rel` only at spaces and line feeds, so there a link with a tab, a form feed, or a carriage return
+  written as `&#13;` in its `rel` applies in the viewer but not in a browser
   ([#192](https://github.com/viell-dev/slop-html-page-viewer/issues/192)).
 
   **Unreleased (#155):** each of the page's own stylesheets ends where CSS ends it, as an imported
@@ -129,49 +118,43 @@ file. Keep scripts off for ordinary saved pages; see [Limits](#limits) before en
 
   **Unreleased (#194):** so does a `style` attribute: a `url(`, or a string in `image-set()` or
   `-webkit-image-set()`, that its end leaves open, as in `style='background-image: url("icon.png'`,
-  names its file, which browsers load; another string left open there names nothing. Before a
-  later `<base>`, such a reference resolves from the page's folder, a name that does not resolve as
-  a path is found by name, and with **Local files with scripts on** its file is copied. The
-  attribute keeps its text, apart from such a reference
+  names its file, which browsers load; another string left open there names nothing. Before a later
+  `<base>`, such a reference resolves from the page's folder, and a name that does not resolve as a
+  path is found by name. The attribute keeps its text, apart from such a reference
   ([#194](https://github.com/viell-dev/slop-html-page-viewer/issues/194)).
 
   **Unreleased (#179):** a string in `image-set()` or `-webkit-image-set()`, as in
   `image-set("icon.png" 1x, "icon@2x.png" 2x)`, names a file as a `url()` does: in a linked or
-  imported stylesheet, it resolves from that stylesheet's folder, a name that does not resolve as a
-  path is found by name, and with **Local files with scripts on** its file is copied into the page.
-  What making it absolute adds counts toward the page's limits on stylesheets, as for a `url()`.
-  Other strings, such as those of `type()`, `format()`, and `local()`, still name nothing
+  imported stylesheet, it resolves from that stylesheet's folder, and a name that does not resolve
+  as a path is found by name. What making it absolute adds counts toward the page's limits on
+  stylesheets, as for a `url()`. Other strings, such as those of `type()`, `format()`, and
+  `local()`, still name nothing
   ([#179](https://github.com/viell-dev/slop-html-page-viewer/issues/179)).
 
   **Unreleased (#185):** the page's stylesheets resolve as Chromium resolves them while it reads the
   page, against the base that applies where each stands. A `<style>`, with its imports, a stylesheet
   link, and a `style` attribute before the page's `<base>`, such as one at the end of its `<head>`,
-  resolve against the page's own folder, also in shadow DOM before the `<base>`; the others, and the
-  content of templates that a script adds, resolve against the `<base>`. The viewer makes the URLs
-  of those before it absolute, and what that adds counts toward the page's limits on stylesheets;
-  past them, such a stylesheet keeps its URLs as written, which then resolve against the `<base>`,
-  though with **Local files with scripts on** their files are still copied from the page's folder. A
-  `<base>` that Chromium ignores, one inside SVG and one with a `data:` or `javascript:` URL, no
-  longer moves the page's files
+  resolve against the page's own folder, also in shadow DOM before the `<base>`; the others resolve
+  against the `<base>`. The viewer makes the URLs of those before it absolute, and what that adds
+  counts toward the page's limits on stylesheets; past them, such a stylesheet keeps its URLs as
+  written, which then resolve against the `<base>`. A `<base>` that Chromium ignores, one inside SVG
+  and one with a `data:` or `javascript:` URL, no longer moves the page's files
   ([#185](https://github.com/viell-dev/slop-html-page-viewer/issues/185)).
 
   **Unreleased (#187):** so do the page's other references before its `<base>`: images, also those
   of a `srcset` and a `<picture>`, image inputs, video posters, video and audio and their sources,
-  text tracks, frames, scripts, and SVG `<use>` and `<image>`, also in shadow DOM. The viewer makes
-  their URLs absolute against the page's own address, and with **Local files with scripts on**
-  copies their files from the page's folder. Chromium resolves image inputs, posters, media, their
+  text tracks, and SVG `<use>` and `<image>`, also in shadow DOM. The viewer makes their URLs
+  absolute against the page's own address. Chromium resolves image inputs, posters, media, their
   sources, text tracks, and SVG `<image>` a moment after it reads them, so in a browser they come
   from the page's folder in a longer page or one with a script before the `<base>`, but from the
-  `<base>`'s folder in a short page; see [Limits](#limits). What making these URLs absolute adds
-  to the copy counts toward the page's text limit (#184).
+  `<base>`'s folder in a short page; see [Limits](#limits). What making these URLs absolute adds to
+  the copy counts toward the page's text limit (#184).
 
   **Unreleased (#198):** so do the `background` attributes of the `<body>` and of tables, their
-  columns, row groups, rows, and cells, and SVG `<feImage>` and `<script>`, which version 0.6.0
-  leaves to the `<base>`. A name of theirs that does not resolve as a path is found by name, and
-  with **Local files with scripts on** their files are copied, which 0.6.0 does not do, so that
-  such backgrounds and filter images show and such scripts run. Chromium resolves an `<feImage>`
-  and an SVG script before the `<base>` in every page, and a `background` attribute as it does an
-  image input
+  columns, row groups, rows, and cells, and SVG `<feImage>`, which version 0.6.0 leaves to the
+  `<base>`. A name of theirs that does not resolve as a path is found by name, which 0.6.0 does not
+  do, so that such backgrounds and filter images show. Chromium resolves an `<feImage>` before the
+  `<base>` in every page, and a `background` attribute as it does an image input
   ([#198](https://github.com/viell-dev/slop-html-page-viewer/issues/198)).
 
 - Shows pages without styles of their own in Obsidian's theme, light or dark: its colors and fonts,
@@ -199,6 +182,14 @@ file. Keep scripts off for ordinary saved pages; see [Limits](#limits) before en
 - Renders the page in a sandboxed frame, with scripts off by default. A toolbar button turns them on
   for the open page, and a setting can copy the page's local images, media, text tracks, fonts, and
   scripts into it, so that they load with scripts on too.
+
+  **Unreleased (#252):** pages never run scripts, and load nothing from the web. The toolbar's
+  **Scripts** button and the settings **Scripts when a page opens** and **Local files with scripts
+  on** are gone, and what this guide says of pages with scripts on holds for version 0.6.0 only. A
+  page shows the vault's files and what the page itself holds, such as `data:` images; an image, a
+  font, a stylesheet, media, or a frame that it names on the web does not show, and Obsidian
+  contacts no server for it. Links to the web still open outside Obsidian
+  ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)).
 
 - Shows the source with HTML syntax highlighting and line numbers, wrapping long lines.
 - Shows the source and the page side by side in its **Split** view, one above the other in a narrow
@@ -262,14 +253,11 @@ file. Keep scripts off for ordinary saved pages; see [Limits](#limits) before en
   source, unlike a page, keeps its line also where its tab hid or moved within a tenth of a second
   of a scroll; one made in the same instant as the hide or the move is not kept.
 
-  **Unreleased (#204):** with scripts on, the split view's source does the same: it shows the line
-  that was at its top when its tab shows again and after a move, though it and the page still scroll
-  apart and the page starts again from its top.
-
 - Has settings for **Theme in new tabs**, on by default; **Scripts when a page opens**, off by
   default; **Local files with scripts on**, off by default; **Wrap long lines in the source view**,
-  on by default; and **File extensions**, `html, htm` by default.
-  On Obsidian 1.13 and later, these settings also appear in the global settings search.
+  on by default; and **File extensions**, `html, htm` by default. On Obsidian 1.13 and later, these
+  settings also appear in the global settings search. **Unreleased (#252):** the two settings for
+  scripts are gone; a saved choice of theirs is ignored.
 - Never writes to the files it opens.
 
 Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-page-viewer/issues).
@@ -280,9 +268,14 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   allows a page only inline styles, so the viewer copies each linked stylesheet from the vault into
   the page it shows; it does not download stylesheets from the web. A local stylesheet applies only
   from a file whose name ends in `.css`.
+- **Unreleased (#252):** **nothing from the web shows**: no image, font, media, or stylesheet,
+  Google Fonts among them. A page that was saved without its images shows their alt text in their
+  place; the original page, where it is still there, shows them in a browser. Pages in frames do not
+  show either, also ones from the vault, apart from what the page itself holds, as in a `srcdoc`
+  attribute or a `data:` URL
+  ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)).
 - **Some imports of vault stylesheets do not apply.** The viewer copies a page's imports of
-  stylesheets in the vault into the page, but leaves these as imports, which Obsidian's policy keeps
-  the page from loading:
+  stylesheets in the vault into the page, but not these, which the page does not load either:
   - imports into cascade layers or with support conditions, such as `@import "base.css" layer;`
     ([#151](https://github.com/viell-dev/slop-html-page-viewer/issues/151));
   - imports after a rule that browsers drop as invalid, such as an unknown at-rule, which browsers
@@ -291,12 +284,13 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
     `@media`, as the viewer copies other such imports, that `}` would end the wrapper early.
 
   **Unreleased (#151):** imports into cascade layers apply, copied into `@layer` blocks, which take
-  the places in the layer order that the imports give, and imports with support conditions apply
-  in `@supports` blocks where Obsidian's Chromium applies such imports. Obsidian 1.5.3's Chromium
-  114 never applies them, and neither does the viewer there. Imports with a scope, such as
-  `@import "card.css" scope(.card);`, still stay imports: no Chromium in Obsidian applies them. A
-  stylesheet with a `}` outside any block stays an import with any of these conditions. One that
-  is empty still declares its layer where its import is, as an import does
+  the places in the layer order that the imports give, and imports with support conditions apply in
+  `@supports` blocks where Obsidian's Chromium applies such imports. Obsidian 1.5.3's Chromium 114
+  reads support conditions as a media condition that is never true, and so does the viewer there.
+  Imports with a scope, such as `@import "card.css" scope(.card);`, still do not apply, as in
+  Obsidian's Chromium. Neither does a stylesheet with a `}` outside any block, with any of these
+  conditions. An import whose stylesheet is empty, missing, or not copied still declares its layer
+  where the import is, as in browsers
   ([#151](https://github.com/viell-dev/slop-html-page-viewer/issues/151)).
 
 - **Copying an import can change what CSS reads in the stylesheets**
@@ -308,28 +302,12 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   `@namespace` rule applies to the importing stylesheet's later rules too, and after another
   imported stylesheet's rules, it does not apply at all.
 
-  **Unreleased (#152):** after copied rules, an import of Google Fonts, which Obsidian's policy
-  loads, an import into a cascade layer, which declares the layer where it counts, or an import
-  with conditions that the viewer does not read, such as a scope, starts a `<style>` element of
-  its own, together with the rules after it. It then applies, and every rule keeps its place in
-  the cascade. Any other import that stays an import does nothing wherever it is, and stays where
-  it is. The new elements come just before the page's own, with its `media`, `title`, and `type`,
-  and the page sees them: a selector that counts elements, such as `:nth-child(2)` beside a
-  `<style>`, can match another element, and the page's scripts find more stylesheets through
-  `document.styleSheets` or `document.querySelector("style")`. The viewer adds at most 1,000 of
-  them for a page; past that, such an import stays where it is, as in 0.6.0.
-
-  An import inside a stylesheet imported with conditions gets those conditions in its own, as
-  `@import url(…) screen;`, unless one import cannot have both: with an anonymous layer around it,
-  an anonymous layer of its own inside a named one, or media conditions of its own inside others.
-  Such an import stays inside the blocks, where it never counts, so its layer, if it has one, comes
-  in the layer order where that layer is next declared, later than in Chromium. `<!--` and `-->`
-  between an imported stylesheet's rules become spaces, and text of nothing but comments and spaces
-  takes no block. What the viewer adds for conditions, the blocks, the conditions added to imports,
-  and the attributes of the `<style>` elements it adds, counts toward the page's 16 million
-  characters of stylesheets (#154). Past them, a stylesheet imported with conditions goes in one
-  block, with its kept imports inside, where they never count, and if even that does not fit, its
-  import stays an import. `@namespace` rules still apply as before.
+  **Unreleased (#152):** an import that the viewer does not copy leaves only the declaration of its
+  layer, if it has a named one, which counts after copied rules and inside blocks too, so that the
+  layers keep their order. `<!--` and `-->` between an imported stylesheet's rules become spaces, so
+  that they no longer keep a rule from applying. `@namespace` rules still apply as before. What the
+  viewer adds for conditions counts toward the page's 16 million characters of stylesheets (#154);
+  past them, the import's stylesheet is left out.
 
 - **A page whose stylesheets import each other many times can keep the viewer preparing it for a
   long time**, and Obsidian may not respond meanwhile, also when it opens such a page again at its
@@ -340,18 +318,15 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   **Unreleased (#154):** for each page, also its shadow DOM, the viewer follows at most 1,000 links
   and imports of vault stylesheets, and copies at most 16 million characters of the stylesheets'
   text, counting a stylesheet's text as preparing writes it into the page (#177) when it follows a
-  link or import of it. Each link and
-  import that it follows counts, also when its stylesheet is missing, too large, or then left as an
-  import. A repeated link of a stylesheet in the page, or import of it in one of the page's own
-  `<style>` elements, gets what the first link or import of it got, once the limits have left that
-  whole, and is not followed again: a
-  repeat of a stylesheet copied whole counts only the text that it adds to the copy, with its
-  imports in it and its URLs made absolute, and a repeat of one that is missing or cannot be read
-  counts nothing. So a page of components that each link the same stylesheet shows whole. The
-  links and imports past either limit stay links and imports, which
-  Obsidian's policy keeps from loading, so such a page shows only some of its styles, without
-  keeping the viewer preparing it. A smaller stylesheet after one too large for what remains is
-  still copied.
+  link or import of it. Each link and import that it follows counts, also when its stylesheet is
+  missing, too large, or then left out. A repeated link of a stylesheet in the page, or import of it
+  in one of the page's own `<style>` elements, gets what the first link or import of it got, once
+  the limits have left that whole, and is not followed again: a repeat of a stylesheet copied whole
+  counts only the text that it adds to the copy, with its imports in it and its URLs made absolute,
+  and a repeat of one that is missing or cannot be read counts nothing. So a page of components that
+  each link the same stylesheet shows whole. The stylesheets of the links and imports past either
+  limit are left out, so such a page shows only some of its styles, without keeping the viewer
+  preparing it. A smaller stylesheet after one too large for what remains is still copied.
 
   **Unreleased (#158):** Obsidian responds while the viewer prepares a page's references and
   stylesheets, and the viewer stops preparing a page once its tab closes or shows something else.
@@ -362,31 +337,23 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   ([#158](https://github.com/viell-dev/slop-html-page-viewer/issues/158)).
 
   **Unreleased (#177):** a stylesheet's text counts as preparing writes it into the page: closed
-  where CSS ends it, with its URLs made absolute against its own address or pointed at the file
-  found by name, and with each of its imports as long as the copy writes one that stays an import,
-  also when the viewer copies the imported stylesheet in its place. A
-  page's own `<style>` keeps its URLs as written, which the copy's `<base>` resolves as the page
-  does, apart from those found by name, and only what its imports that stay imports add counts; one
-  before the page's `<base>`, and a `style` attribute there, get their URLs made absolute instead,
-  and what that adds counts too
-  ([#185](https://github.com/viell-dev/slop-html-page-viewer/issues/185)).
-  Its own text counts nothing. A stylesheet whose text,
-  so rewritten, would not fit stays a link or import, as one too large does, takes nothing from the
+  where CSS ends it, and with its URLs made absolute against its own address or pointed at the file
+  found by name. A page's own `<style>` counts nothing: it keeps its URLs as written, which the
+  copy's `<base>` resolves as the page does, apart from those found by name. Only for one before the
+  page's `<base>`, and a `style` attribute there, whose URLs are made absolute instead, what that
+  adds counts ([#185](https://github.com/viell-dev/slop-html-page-viewer/issues/185)). A stylesheet
+  whose text, so rewritten, would not fit is left out, as one too large is, takes nothing from the
   limit, and its imports are not followed: with its URLs as written, they would resolve against the
-  page, and its images and fonts would not load. A repeat of its link or import stays a link or
-  import without being prepared again. A `<style>` whose imports that stay imports would not fit
-  keeps its text as CSS closes it, apart from references found by name, and its imports stay
-  imports. What preparing such stylesheets and `<style>` elements wrote before it stopped counts
-  toward a limit of its own, of 32 million characters for each page, and the viewer copies a
-  stylesheet only within what remains of both: once that limit is spent, it copies no further
-  stylesheet, also one that would fit. So what it rewrites of stylesheets that it then leaves out
-  stays within that limit, apart from the text that closes the last of them, which counts at once
-  and can be as long as that stylesheet
-  ([#177](https://github.com/viell-dev/slop-html-page-viewer/issues/177)).
+  page, and its images and fonts would not load. A repeat of its link or import is left out without
+  being prepared again. What preparing such stylesheets wrote before it stopped counts toward a
+  limit of its own, of 32 million characters for each page, and the viewer copies a stylesheet only
+  within what remains of both: once that limit is spent, it copies no further stylesheet, also one
+  that would fit. So what it rewrites of stylesheets that it then leaves out stays within that
+  limit, apart from the text that closes the last of them, which counts at once and can be as long
+  as that stylesheet ([#177](https://github.com/viell-dev/slop-html-page-viewer/issues/177)).
 
   **Unreleased (#183):** a stylesheet counts as long as the copy writes it as HTML, with the
-  characters that take more room there: a `"` in a `media` that a new `<style>` takes over from its
-  link, and `&`, `<`, and `>` in an SVG `<style>`
+  characters that take more room there: `&`, `<`, and `>` in an SVG `<style>`
   ([#183](https://github.com/viell-dev/slop-html-page-viewer/issues/183)).
 
   **Unreleased (#184):** what the viewer adds to the page's own markup counts toward the same 16
@@ -425,12 +392,6 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
 
   **Unreleased (#148):** such an empty line shows.
 
-- **With scripts on, a `<base>` that a page's script adds** does not apply in the viewer, where a
-  browser resolves the URLs that the page names after it against it: the viewer's copy has a
-  `<base>` of its own first, which applies instead. If the script puts its `<base>` before that
-  one, a relative address in it resolves against Obsidian's own address instead of the page's
-  ([#193](https://github.com/viell-dev/slop-html-page-viewer/issues/193)).
-
 - **With scripts off, a video's text tracks from the vault do not load**, such as its captions.
   Unless its video has a `crossorigin` attribute, browsers load a text track only from the page's
   own origin, which in the viewer's frame no vault file shares. With scripts off, the viewer copies
@@ -461,9 +422,6 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
 - **A page with scripts on starts again from its top** when its tab moves to another tab group or
   window, and its scripts run again: the viewer cannot reach the page to keep its place.
 
-  **Unreleased (#178):** it also starts again from its top, without running its scripts again,
-  when Obsidian shows its tab again after hiding it, as after another tab of its tab group.
-
 - **Parts of a page that scroll by themselves start again from their beginning** when its tab
   moves to another tab group or window, as does a page that scrolls only inside such a part, such as
   a main column beside a sidebar, or a wide table or code block in a box of its own. Only the place
@@ -489,8 +447,9 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   Obsidian never replaces it with an upstream release. Both plugins open `.html` and `.htm` files,
   so enable only one of them.
 - Each file that opens in a tab starts as the **Scripts when a page opens** setting says, with
-  scripts off unless it is on, and the toolbar's scripts button changes only the open page.
-  Upstream instead remembers the scripts choice for each file, also after Obsidian restarts.
+  scripts off unless it is on, and the toolbar's scripts button changes only the open page. Upstream
+  instead remembers the scripts choice for each file, also after Obsidian restarts. **Unreleased
+  (#252):** the fork never runs a page's scripts.
 - It has settings, a find bar, and a split view of the source beside the page.
 
 Changes that could serve upstream's users are kept separate from fork-only ones and offered
@@ -502,10 +461,11 @@ Upstream's source view came from the fork, so the two show and highlight the sou
 
 The toolbar's buttons are ordinary buttons with labels, reached with Tab. **Rendered**, **Source**,
 and **Split** form a group named **View mode**, in which the selected one says it is pressed.
-**Scripts** and **Theme** say whether they are on. Ctrl+F, while the viewer has focus, opens the
-find bar. In it, Enter moves to the next match and Shift+Enter to the previous one, Escape closes
-it, and the number of matches is announced as it changes. The **Find in page** command has no
-hotkey of its own; one can be set in **Settings → Hotkeys**.
+**Scripts** and **Theme** say whether they are on (**Unreleased (#252):** there is no **Scripts**
+button). Ctrl+F, while the viewer has focus, opens the find bar. In it, Enter moves to the next
+match and Shift+Enter to the previous one, Escape closes it, and the number of matches is announced
+as it changes. The **Find in page** command has no hotkey of its own; one can be set in **Settings →
+Hotkeys**.
 
 ## Troubleshooting
 
@@ -517,13 +477,13 @@ hotkey of its own; one can be set in **Settings → Hotkeys**.
   an extension.
 - **A page shows without its images**: with scripts on, local files load only with **Local files
   with scripts on**, and then only within its limits. Files outside the vault never load. A
-  reference that resolves to no vault file, by path or by name, shows nothing.
+  reference that resolves to no vault file, by path or by name, shows nothing. **Unreleased
+  (#252):** neither does an image on the web.
 - **A page shows without its styles**: stylesheets from the web do not apply, apart from Google
   Fonts, and a local stylesheet applies only from a `.css` file. A stylesheet that cannot be read is
-  left out, as a missing one is, and some imports do not apply; see [Limits](#limits).
-  **Unreleased (#154):** neither do the stylesheets past a page's limits.
-  **Unreleased (#147):** nor does a disabled stylesheet link that the page's scripts enable; see
-  [What it does](#what-it-does).
+  left out, as a missing one is, and some imports do not apply; see [Limits](#limits). **Unreleased
+  (#154):** neither do the stylesheets past a page's limits. **Unreleased (#252):** nor do Google
+  Fonts.
 - **The view says it is unable to prepare a page**: the viewer could not make the copy of the page
   that it shows, and says why rather than show the file without the copy's protections. The source
   view still shows the file, and **Refresh preview** tries again. Report a defect with the message.
@@ -547,12 +507,14 @@ them on, and scripts and same-origin access are never granted together:
   vault's files, apart from those copied into it: its `.css` stylesheets, and, with **Local files
   with scripts on**, the images, media, text tracks, fonts, and scripts it names.
 
+**Unreleased (#252):** scripts are always off.
+
 The copy carries a policy that lets Obsidian's file URLs load only from inside the vault. The plugin
 itself makes no network requests, does not use the clipboard, and only reads vault files: the page,
 the `.css` files it links as stylesheets, and the files it copies into a page with scripts on. The
-one file it writes is its own settings. A rendered page can still load the images, fonts, or
-scripts on the web that it refers to, as any browser would. [SECURITY.md](SECURITY.md) has the
-details and how to report a vulnerability.
+one file it writes is its own settings. A rendered page can still load the images, fonts, or scripts
+on the web that it refers to, as any browser would. **Unreleased (#252):** it loads nothing from the
+web. [SECURITY.md](SECURITY.md) has the details and how to report a vulnerability.
 
 ## Status
 

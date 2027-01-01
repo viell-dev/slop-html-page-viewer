@@ -12,7 +12,7 @@ import {
   type WorkspaceLeaf,
 } from "obsidian";
 import { createIconButton, createTextButton } from "./buttons";
-import { type LocalFiles, preparePage, styleElementText, withoutQuery } from "./document";
+import { preparePage, styleElementText, withoutQuery } from "./document";
 import { FIND_STYLE, FIND_STYLE_ID, pageRuns, sourceRuns } from "./find";
 import { FindBar, type FindHost, type FindTarget } from "./find-bar";
 import { type PaneChoice, watchLinks } from "./links";
@@ -114,9 +114,15 @@ interface FrameHistory extends PreviousDocument {
  */
 const NEW_WINDOW_SETTLING = 2000;
 
+/**
+ * The frame's sandbox. The page keeps Obsidian's origin so that it can load the
+ * vault's files and the view can reach it. It must never get `allow-scripts`
+ * too: a page with both could reach Obsidian and the vault through scripts.
+ */
+const SANDBOX = "allow-same-origin";
+
 export class HtmlPageViewerView extends TextFileView implements FindHost {
   private mode: ViewMode;
-  private scriptsEnabled: boolean;
   private themeEnabled: boolean;
   private iframe: HTMLIFrameElement | null = null;
   /**
@@ -125,15 +131,14 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
    */
   private sourceScrolling: KeptScrolling | null = null;
   /**
-   * The watch of a source that shows without a page that the view can reach,
-   * in the **Source** view (#189) or in the split view with scripts on (#204),
-   * of whether it shows, as Obsidian hides the tab and shows it again, and of
-   * its window, and what ends it with that source.
+   * The watch of the **Source** view's source (#189): of whether it shows, as
+   * Obsidian hides the tab and shows it again, and of its window, and what ends
+   * it with that source.
    */
   private sourceHiding: { readonly moved: () => void; readonly end: AbortController } | null = null;
   /**
    * Where the frame's page is scrolled to, for after Obsidian hid the tab and
-   * showed it again (#178), while the view can reach the page.
+   * showed it again (#178).
    */
   private pageScrolling: KeptScrolling | null = null;
   /**
@@ -145,10 +150,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
   /** The reading style in the frame's page, or null if it has none. */
   private shownStyle: string | null = null;
   private themeButton: HTMLButtonElement | null = null;
-  private security: HTMLElement | null = null;
-  private securityNote: HTMLElement | null = null;
-  /** Whether the frame's page has its local files copied into it (#11). */
-  private copyingFiles = false;
 
   private readonly findBar = new FindBar(this);
 
@@ -170,12 +171,10 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     private readonly plugin: ViewerHost,
   ) {
     super(leaf);
-    // A tab's own choices come first; scripts are not among them, but start
-    // as the settings say for every file.
+    // A tab's own choices come before the settings.
     const choices = plugin.tabChoices.get(leaf);
     this.mode = choices?.mode ?? "rendered";
     this.themeEnabled = choices?.theme ?? plugin.settings.themeOn;
-    this.scriptsEnabled = plugin.settings.scriptsOn;
   }
 
   /** Keeps the tab's choices for the next view in it. */
@@ -203,12 +202,7 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
         if (setting === undefined || setting === "readableLineLength") this.updateTheme();
       }),
     );
-    this.registerEvent(
-      (this.app.workspace as Events).on(SETTINGS_CHANGE, () => {
-        this.updateWrap();
-        this.updateCopying();
-      }),
-    );
+    this.registerEvent((this.app.workspace as Events).on(SETTINGS_CHANGE, () => this.updateWrap()));
 
     // While the view has focus, Mod+F opens its find bar rather than Obsidian's,
     // which notes have and this view does not.
@@ -224,18 +218,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       this.stopReaderWatch();
       this.stopSourceHiding();
     });
-  }
-
-  /**
-   * Follows a change of the setting that copies local files into a page with
-   * scripts on: the security note says what the page can read, in the source
-   * view too, and a page with scripts on is shown again.
-   */
-  private updateCopying(): void {
-    if (!this.scriptsEnabled) return;
-    if (this.securityNote) this.securityNote.textContent = this.securityText();
-    if (this.iframe !== null && this.plugin.settings.copyLocalFiles !== this.copyingFiles)
-      this.render();
   }
 
   /** Wraps the source view's long lines, or not, as the settings say. */
@@ -287,8 +269,7 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       if (file) void this.readFile(file);
       return;
     }
-    // Obsidian sets `clear` when a different file opens in this view, which
-    // must start with scripts as the settings say, like a new tab. Clearing
+    // Obsidian sets `clear` when a different file opens in this view. Clearing
     // also drops a read still pending for what the view showed.
     this.clear();
     this.showContents(data);
@@ -342,7 +323,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     this.contentsVersion += 1;
     this.data = "";
     this.shownData = "";
-    this.scriptsEnabled = this.plugin.settings.scriptsOn;
     this.iframe = null;
     this.findBar.detach();
     this.stopSourceHiding();
@@ -350,12 +330,11 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
   }
 
   /**
-   * Keeps the source of the **Source** view, or of the split view with scripts
-   * on, at the line at its top, which can wrap otherwise after its tab moves
-   * or shows again (#189, #204). Chromium lays it out again as far down as it
-   * was when the tab shows, before the window paints, and reports no scroll
-   * for that; it does not report the scroll to its start while hidden either.
-   * Its place is held while it is hidden.
+   * Keeps the source of the **Source** view at the line at its top, which can
+   * wrap otherwise after its tab moves or shows again (#189). Chromium lays it
+   * out again as far down as it was when the tab shows, before the window
+   * paints, and reports no scroll for that; it does not report the scroll to
+   * its start while hidden either. Its place is held while it is hidden.
    */
   private keepSourcePlace(source: HTMLElement): void {
     const scrolling = keepScrolling(source, linePlacing(source), { alone: true });
@@ -428,10 +407,11 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     const security = container.createDiv({ cls: "html-page-viewer__security" });
     security.createSpan({
       cls: "html-page-viewer__security-pill",
-      text: this.scriptsEnabled ? "Scripts ON" : "Scripts OFF",
+      text: "Sandboxed",
     });
-    this.securityNote = security.createSpan({ text: this.securityText() });
-    this.security = security;
+    security.createSpan({
+      text: "Scripts, forms, popups, and top navigation are blocked. The page can show files from this vault, and nothing from the web.",
+    });
 
     if (this.mode === "source") {
       const source = renderSource(container, this.data);
@@ -452,37 +432,19 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       // followed the page, and a scroll of the reader's would start there.
       // When the tab shows again, and after a move, it goes back to its line,
       // which can wrap otherwise there, and leads from it where it led last
-      // (#182, #189, #195). With scripts on, no page's frame tells the view
-      // of either, so the source's own watch does (#204).
-      if (this.scriptsEnabled) this.keepSourcePlace(source);
-      else this.sourceScrolling = keepScrolling(source, linePlacing(source));
+      // (#182, #189, #195).
+      this.sourceScrolling = keepScrolling(source, linePlacing(source));
       this.updateWrap();
       this.renderIframe(split);
       // The page follows the reader's scrolling of the source also from before
       // it first shows, which preparing it can delay (#215).
-      if (!this.scriptsEnabled) this.startReaderWatch();
+      this.startReaderWatch();
       this.findBar.run();
       return;
     }
 
     this.renderIframe(container);
-    // The page is searched once its document is there; until then, this says
-    // why it cannot be, with scripts on.
     this.findBar.run();
-  }
-
-  private securityText(): string {
-    if (!this.scriptsEnabled) {
-      return "Sandbox blocks scripts, forms, popups, and top navigation; the page can show files from this vault.";
-    }
-    const apart =
-      this.mode === "split" ? " The source and the page scroll apart while scripts are on." : "";
-    return (
-      (this.plugin.settings.copyLocalFiles
-        ? "Sandbox allows scripts, isolated from Obsidian; the page's local images, media, text tracks, fonts, and scripts are copied into it, where its scripts can read them. Forms, popups, and top navigation remain blocked."
-        : "Sandbox allows scripts, isolated from Obsidian and from this vault's files; forms, popups, and top navigation remain blocked.") +
-      apart
-    );
   }
 
   private renderTitle(parent: HTMLElement): void {
@@ -529,19 +491,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       void this.reloadFile();
     });
 
-    const scriptsButton = createTextButton(
-      toolbar,
-      this.scriptsEnabled ? "Scripts ON" : "Scripts OFF",
-    );
-    scriptsButton.addClass("html-page-viewer__scripts-toggle");
-    scriptsButton.toggleClass("is-enabled", this.scriptsEnabled);
-    scriptsButton.setAttribute("aria-pressed", String(this.scriptsEnabled));
-    scriptsButton.setAttribute("title", "Toggle JavaScript for this viewer tab");
-    scriptsButton.addEventListener("click", () => {
-      this.scriptsEnabled = !this.scriptsEnabled;
-      this.render();
-    });
-
     const themeButton = createTextButton(toolbar, this.themeEnabled ? "Theme ON" : "Theme OFF");
     themeButton.addClass("html-page-viewer__theme-toggle");
     themeButton.toggleClass("is-enabled", this.themeEnabled);
@@ -574,9 +523,9 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     (this.mode === "rendered" ? this.pageScrolling : this.sourceScrolling)?.placed();
   }
 
-  /** The source view's text and window, or the page's while the view can reach it. */
-  findTarget(query: string): FindTarget | string | null {
-    // The split view finds in its source, which the page follows while it can.
+  /** The source view's text and window, or the page's. */
+  findTarget(query: string): FindTarget | null {
+    // The split view finds in its source, which the page follows.
     if (this.mode !== "rendered") {
       const source = this.contentEl.querySelector(".html-page-viewer__source");
       return source
@@ -586,7 +535,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
           }
         : null;
     }
-    if (this.scriptsEnabled) return "Find works in the source view while scripts are on.";
     const doc = this.iframe?.contentDocument;
     if (!doc || doc.URL !== "about:srcdoc" || doc.readyState === "loading") return null;
     if (!doc.getElementById(FIND_STYLE_ID)) {
@@ -611,18 +559,13 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
 
   /**
    * Follows a change of Obsidian's theme or of its Readable line length setting
-   * in the page, in place where possible.
+   * in the page, in place.
    */
   private updateTheme(): void {
     const iframe = this.iframe;
     if (!iframe || this.shownStyle === null) return;
     const next = this.readingStyle();
     if (next === this.shownStyle) return;
-    if (this.scriptsEnabled) {
-      // With scripts on, the page has an opaque origin, so prepare it again.
-      this.render();
-      return;
-    }
     // The frame's document takes it now, or the next one as soon as the view
     // watches it.
     this.shownStyle = next;
@@ -652,16 +595,11 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
 
     const frameWrap = parent.createDiv({ cls: "html-page-viewer__frame-wrap" });
     // The frame is built detached and joins the view with its sandbox already
-    // set. Obsidian's main process serves vault files to a frame by the origin
-    // it last recorded for it. A frame inserted without a sandbox is recorded
-    // with Obsidian's origin, and on some hosts, such as Obsidian 1.5.3, its
-    // page commits under that record: until the main process processes the
-    // commit, it would serve the files that a page with scripts on asks for
-    // (#83).
+    // set, so that no document of it ever has less of one.
     const iframe = createEl("iframe", {
       cls: "html-page-viewer__frame",
       attr: {
-        sandbox: sandboxValue(this.scriptsEnabled),
+        sandbox: SANDBOX,
         title: file.name,
         referrerpolicy: "no-referrer",
       },
@@ -683,16 +621,10 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     const depth = file.path.split("/").length - 1;
     const vaultUrl = new URL("../".repeat(depth) || "./", pageUrl).href;
     const readingStyle = this.themeEnabled ? this.readingStyle() : undefined;
-    // Only a page with scripts on needs its files copied: with scripts off, it
-    // loads them itself.
-    const copyFiles =
-      this.scriptsEnabled && this.plugin.settings.copyLocalFiles ? this.localFiles() : undefined;
-    this.copyingFiles = copyFiles !== undefined;
     let page: string;
     let ownStyles: boolean;
     let madeInert: boolean;
     let shownStyle: string | null;
-    let leftOut: number;
     try {
       const prepared = await preparePage(
         data,
@@ -704,22 +636,11 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
           locate: (linktext) =>
             this.app.metadataCache.getFirstLinkpathDest(linktext, file.path)?.path ?? null,
         },
-        // With scripts off, the view follows the page's links, also those in
-        // shadow roots, and no document of the frame acts before the view
-        // watches it.
-        {
-          readingStyle,
-          copyFiles,
-          scripts: this.scriptsEnabled,
-          openShadowRoots: !this.scriptsEnabled,
-          inertUntilWatched: !this.scriptsEnabled,
-          stopped: () => this.iframe !== iframe,
-        },
+        { readingStyle, stopped: () => this.iframe !== iframe },
       );
       page = prepared.html;
       ownStyles = prepared.ownStyles;
       madeInert = prepared.madeInert;
-      leftOut = prepared.copiedFiles?.leftOut ?? 0;
       // preparePage adds the reading style only to pages without styles.
       shownStyle = ownStyles ? null : (readingStyle ?? null);
     } catch (error) {
@@ -730,23 +651,12 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     }
     if (this.iframe !== iframe) return;
     this.shownStyle = shownStyle;
-    if (leftOut > 0) {
-      this.security?.createSpan({
-        cls: "html-page-viewer__copy-limit",
-        text:
-          leftOut === 1
-            ? "One local file was left out of the page, over the size limits."
-            : `${leftOut} local files were left out of the page, over the size limits.`,
-      });
-    }
-    const sameOrigin = (iframe.getAttribute("sandbox") ?? "").includes("allow-same-origin");
     /**
      * Watches the frame's next document as soon as it exists, which is long
      * before its images have loaded and the frame fires load, whose listener
      * watches it otherwise. The page stays inert until then.
      */
     const look = (): void => {
-      if (!sameOrigin) return;
       // A timer, not requestAnimationFrame, which pauses in windows that are
       // not painted. Without animation frames the window renders nothing, as
       // in the unit tests' jsdom, and only the load event remains.
@@ -764,7 +674,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     const watched = new WeakSet<Document>();
     const frame: FrameHistory = { place: null, led: null, shownIn: null, dropped: false };
     const watch = (): boolean => {
-      // Only a page with Obsidian's origin (scripts off) can be reached.
       const doc = iframe.contentDocument;
       if (!doc || doc.URL !== "about:srcdoc" || !doc.documentElement) return false;
       if (!watched.has(doc)) {
@@ -1192,23 +1101,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     return workspace.getLeaf(pane);
   }
 
-  /** The vault's files, as preparePage copies them into a page with scripts on. */
-  private localFiles(): LocalFiles {
-    const vault = this.app.vault;
-    const fileAt = (path: string): TFile | null => {
-      const target = vault.getAbstractFileByPath(path);
-      return target instanceof TFile ? target : null;
-    };
-    return {
-      size: (path) => fileAt(path)?.stat.size ?? null,
-      // preparePage leaves out a file whose read fails, as one that went away.
-      readBinary: async (path) => {
-        const file = fileAt(path);
-        return file === null ? null : vault.readBinary(file);
-      },
-    };
-  }
-
   private async readVaultText(path: string): Promise<string | null> {
     const target = this.app.vault.getAbstractFileByPath(path);
     return target instanceof TFile ? this.app.vault.cachedRead(target) : null;
@@ -1244,16 +1136,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       renderMessage(this.contentEl, `Unable to read HTML file: ${getErrorMessage(error)}`);
     }
   }
-}
-
-/**
- * The frame's sandbox. With scripts off, the page keeps Obsidian's origin so
- * that it can load the vault's files; with scripts on, it gets an opaque origin
- * instead. Scripts and same-origin access are never granted together, because
- * a page with both could reach Obsidian and the vault through scripts.
- */
-export function sandboxValue(scriptsEnabled: boolean): string {
-  return scriptsEnabled ? "allow-scripts" : "allow-same-origin";
 }
 
 /** Whether a key press asks to find, as Mod+F does in Obsidian. */

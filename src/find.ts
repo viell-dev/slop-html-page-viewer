@@ -1,8 +1,7 @@
 // Finding text in the viewer (#13): in the source view, and in the rendered
-// page while the view can reach it, with scripts off. Matches are shown with
-// the CSS Custom Highlight API, which leaves the page and the source view as
-// they are; measured in Obsidian 1.5.3 and 1.14.4, it works in Obsidian's
-// window and in the page's frame.
+// page. Matches are shown with the CSS Custom Highlight API, which leaves the
+// page and the source view as they are; measured in Obsidian 1.5.3 and 1.14.4,
+// it works in Obsidian's window and in the page's frame.
 
 /** The highlights for every match and for the current one, which styles.css and `FIND_STYLE` colour. */
 export const MATCH_HIGHLIGHT = "html-page-viewer-match";
@@ -20,8 +19,8 @@ export const FIND_STYLE = [
 
 /**
  * Elements whose text a page does not show as its text. A video or an audio
- * element never shows its fallback content. A canvas shows its own while
- * scripts are off, which they are whenever find reaches the page.
+ * element never shows its fallback content. A canvas shows its own, as the page
+ * runs no scripts.
  */
 const UNSHOWN = new Set([
   "script",

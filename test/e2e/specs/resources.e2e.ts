@@ -7,12 +7,8 @@ import { type Color, decodePng, solidPng } from "../support/pixels.ts";
 import {
   ACTIVE,
   clickToolbarButton,
-  expectNoPixels,
   framePixels,
   openInActiveTab,
-  PLUGIN_ID,
-  recordedFrames,
-  recordedFramesAfterClick,
   saveScreenshot,
   vaultFolder,
   waitForPage,
@@ -47,7 +43,7 @@ describe("A page's local files in Obsidian", function () {
           content: doc.defaultView!.getComputedStyle(p, "::after").content,
           color: doc.defaultView!.getComputedStyle(p).color,
         });
-        // With scripts off, the copy declares the shadow root open.
+        // The copy declares the shadow root open.
         const shadow = doc.querySelector("#host")!.shadowRoot!.querySelector("p")!;
         return { page: read(doc.querySelector("p")!), shadow: read(shadow) };
       }, ACTIVE);
@@ -114,12 +110,11 @@ describe("A page's local files in Obsidian", function () {
      * What the frame shows, in the document and in its shadow root: the colors
      * of the labelled text, which <style> and <link> elements Chromium gives a
      * stylesheet, and how many <desc> elements in SVG <style> elements the
-     * copy kept. Read inside the frame when scripts are on.
+     * copy kept.
      */
-    async function shown(scriptsOn: boolean) {
-      const read = (selector: string) => {
-        const frame = document.querySelector<HTMLIFrameElement>(selector);
-        const doc = frame === null ? document : frame.contentDocument!;
+    async function shown() {
+      return browser.execute((selector) => {
+        const doc = document.querySelector<HTMLIFrameElement>(selector)!.contentDocument!;
         const names: Record<string, string> = {
           "http://www.w3.org/2000/svg": "SVG",
           "http://www.w3.org/1998/Math/MathML": "MathML",
@@ -142,29 +137,19 @@ describe("A page's local files in Obsidian", function () {
           kept: root.querySelectorAll("svg style > desc").length,
         });
         return { page: tree(doc), shadow: tree(doc.querySelector("#host")!.shadowRoot!) };
-      };
-      if (!scriptsOn) return browser.execute(read, FRAME);
-      await browser.switchFrame(browser.$(FRAME));
-      try {
-        return await browser.execute(read, FRAME);
-      } finally {
-        await browser.switchFrame(null);
-      }
+      }, FRAME);
     }
 
-    /** Whether the copy holds the text of a stylesheet that nothing applies, and how many files it holds. */
-    async function copy(): Promise<{ ghost: boolean; files: number }> {
-      const srcdoc = await browser.execute(
-        (selector) => document.querySelector<HTMLIFrameElement>(selector)!.srcdoc,
+    /** Whether the copy holds the text of a stylesheet that nothing applies. */
+    async function ghost(): Promise<boolean> {
+      return browser.execute(
+        (selector) =>
+          document.querySelector<HTMLIFrameElement>(selector)!.srcdoc.includes("ghost-marker"),
         FRAME,
       );
-      return {
-        ghost: srcdoc.includes("ghost-marker"),
-        files: srcdoc.match(/data:image\/png/g)?.length ?? 0,
-      };
     }
 
-    function expected(plain: string, files: number) {
+    function expected(plain: string) {
       const tree = {
         colors: {
           plain,
@@ -184,7 +169,7 @@ describe("A page's local files in Obsidian", function () {
         kept: 2,
       };
       // The square shows its image in the document and in the shadow root.
-      return { page: tree, shadow: tree, copy: { ghost: false, files }, squares: true };
+      return { page: tree, shadow: tree, ghost: false, squares: true };
     }
 
     async function squares(): Promise<boolean> {
@@ -195,24 +180,8 @@ describe("A page's local files in Obsidian", function () {
       await openInActiveTab("Saved/Style text.html");
       await waitForPage();
       await saveScreenshot("style-text");
-      const result = { ...(await shown(false)), copy: await copy(), squares: await squares() };
-      expect(result).toEqual(expected(result.page.colors.plain, 0));
-    });
-
-    it("copies only the files that applied <style> text names into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Style text.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("style-text-scripts-on");
-        const result = { ...(await shown(true)), copy: await copy(), squares: await squares() };
-        // The square's image, copied once for the document and once for the shadow root.
-        expect(result).toEqual(expected(result.page.colors.plain, 2));
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
+      const result = { ...(await shown()), ghost: await ghost(), squares: await squares() };
+      expect(result).toEqual(expected(result.page.colors.plain));
     });
   });
 
@@ -300,7 +269,6 @@ describe("A page's local files in Obsidian", function () {
         `</body></html>`,
       ].join("\n"),
     };
-    const FRAME = `${ACTIVE} iframe.html-page-viewer__frame`;
 
     // What applies, as Chromium applies it, and what the copy keeps as written.
     // The viewer prepares the elements that apply, and keeps the others.
@@ -368,28 +336,11 @@ describe("A page's local files in Obsidian", function () {
       return { page: tree(document), shadow: tree(document.getElementById("host")!.shadowRoot!) };
     }
 
-    /** What the viewer's frame shows, and how many copied images its copy holds. */
-    async function shown() {
-      const copy = await browser.execute(
-        (selector) => document.querySelector<HTMLIFrameElement>(selector)!.srcdoc,
-        FRAME,
-      );
-      // Read inside the frame, which a page with scripts on keeps from the window.
-      await browser.switchFrame(browser.$(FRAME));
-      try {
-        const shown = await browser.execute(read, COLOR);
-        return { ...shown, copied: copy.split("data:image/png").length - 1 };
-      } finally {
-        await browser.switchFrame(null);
-      }
-    }
-
     /** What the viewer shows: what Chromium applies on this host, with the others as written. */
-    function expected(copied: number) {
+    function expected() {
       return {
         page: { applied: chromium.page, ...kept },
         shadow: { applied: chromium.shadow, ...kept },
-        copied,
         reads: taken,
       };
     }
@@ -406,26 +357,8 @@ describe("A page's local files in Obsidian", function () {
       await openInActiveTab("Style types.html");
       await waitForPage();
       await saveScreenshot("style-types");
-      expect({ ...(await shown()), reads: await recordedReads() }).toEqual(expected(0));
-    });
-
-    it("copies only the files that the elements that apply name into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Style types.html");
-        await waitForPage();
-        await recordReads("Style types/");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("style-types-scripts-on");
-        // The figure, once for each <style> that applies, in the document and in the shadow root.
-        expect({ ...(await shown()), reads: await recordedReads() }).toEqual(
-          expected(2 * appliedStyles.length),
-        );
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
+      const shown = await inViewerFrame(() => browser.execute(read, COLOR));
+      expect({ ...shown, reads: await recordedReads() }).toEqual(expected());
     });
   });
 
@@ -525,7 +458,6 @@ describe("A page's local files in Obsidian", function () {
         `</head><body>${paragraphs(["bb", "ba"])}</body></html>`,
       ].join(""),
     };
-    const FRAME = `${ACTIVE} iframe.html-page-viewer__frame`;
     const PAGES = ["Style sets.html", "Default style.html", "Bad href.html"];
 
     // What Chromium applies in each page, as headless Chrome 158 applied it.
@@ -604,23 +536,6 @@ describe("A page's local files in Obsidian", function () {
       };
     }
 
-    /** What the viewer's frame shows, and how many copied images its copy holds. */
-    async function shown() {
-      const copy = await browser.execute(
-        (selector) => document.querySelector<HTMLIFrameElement>(selector)!.srcdoc,
-        FRAME,
-      );
-      await browser.switchFrame(browser.$(FRAME));
-      try {
-        return {
-          ...(await browser.execute(read, COLOR)),
-          copied: copy.split("data:image/png").length - 1,
-        };
-      } finally {
-        await browser.switchFrame(null);
-      }
-    }
-
     /**
      * The elements that do not apply, which the copy keeps as the page has
      * them, and the missing file's link, which stays a link.
@@ -652,35 +567,15 @@ describe("A page's local files in Obsidian", function () {
         await openInActiveTab(page);
         await waitForPage();
         await saveScreenshot(`style-sets-${PAGES.indexOf(page)}`);
-        const result = { ...(await shown()), reads: await recordedReads() };
+        const shown = await inViewerFrame(() => browser.execute(read, COLOR));
+        const result = { ...shown, reads: await recordedReads() };
         expect({ page, ...result }).toEqual({
           page,
           applied: (chromium[page] as ReturnType<typeof read>).applied,
           kept: KEPT[page],
-          copied: 0,
           reads: READS[page].map((id) => `Style sets/${id}.css`).sort(),
         });
         await restoreHost();
-      }
-    });
-
-    it("copies only the files of the stylesheets of that set into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Style sets.html");
-        await waitForPage();
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("style-sets-scripts-on");
-        const result = await shown();
-        // The figure, once for each <style> that applies: sa, svga, and hs.
-        expect({ applied: result.applied, copied: result.copied }).toEqual({
-          applied: (chromium["Style sets.html"] as ReturnType<typeof read>).applied,
-          copied: 3,
-        });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
       }
     });
   });
@@ -688,10 +583,8 @@ describe("A page's local files in Obsidian", function () {
   describe("with stylesheet imports (#136, #139, #144, #151, #152, #155)", function () {
     const green = "rgb(46, 125, 50)";
     const red = "rgb(198, 40, 40)";
-    // A web stylesheet that Obsidian's policy refuses stands in for Google
-    // Fonts, the one that it allows, so that the tests need no network: an
-    // import's CSSImportRule shows whether it counts. Chromium refuses the
-    // port too.
+    // A web stylesheet, which the copy leaves out. Chromium refuses the port,
+    // so that the served page needs no network.
     const web = "http://127.0.0.1:9";
     // Each case's paragraph, and the styles that its stylesheets give it.
     const styles = [
@@ -720,24 +613,29 @@ describe("A page's local files in Obsidian", function () {
       `<style>@import "Import rules/late.css" layer(late) print; @layer early { #conditional { color: ${red} } } @layer late { #conditional { color: ${green} } }</style>`,
       `<style>@import "Import rules/supported.css" supports(display: grid);</style>`,
       `<style>@import "Import rules/unsupported.css" supports(display: nonsense);</style>`,
+      // Chromium 114 reads support conditions as a media condition that is
+      // never true, in a list whose other queries can still match, so that
+      // there, the first import declares no layer, and the second applies.
+      `<style>@import "Import rules/missing.css" layer(sl) supports(display: grid) screen; @layer sm { #supportslayer { color: ${green} } } @layer sl { #supportslayer { color: ${red} } }</style>`,
+      `<style>@import "Import rules/supports list.css" supports(display: nonsense) print, screen;</style>`,
       `<style>@import "Import rules/scoped.css" scope(.scope);</style>`,
       // An empty stylesheet still declares its layer where its import is, and
       // a layer name with a comment beside its dot is still one.
       `<style>@import "Import rules/empty.css" layer(ea); @import "Import rules/empty b.css" layer(eb); @layer ea { #empty { color: ${red} } }</style>`,
       `<style>@import "Import rules/comment name.css" layer(cm/**/.x);</style>`,
-      // So does one that holds only a kept import whose own conditions do not
+      // So does one that holds only an import whose own conditions do not
       // hold: a media query that does not match, or, on Chromium 114, any
       // support conditions.
       `<style>@import "Import rules/print only.css" layer(pa); @import "Import rules/print only b.css" layer(pb); @layer pa { #printonly { color: ${red} } }</style>`,
       `<style>@import "Import rules/supports only.css" layer(sa); @import "Import rules/supports only b.css" layer(sb); @layer sa { #supportsonly { color: ${red} } }</style>`,
-      // #152: imports that stay imports count after an inlined stylesheet's
-      // rules, and inside a stylesheet imported with a media query list, whose
-      // "<!--" and "-->" between rules start none. The one into a layer
-      // declares it, so its place matters, as that of Google Fonts would. An
-      // SVG <style> applies on Chromium 114 only with a lowercase type, which
-      // the stylesheet split from it keeps.
-      `<style>@import "Import rules/local.css"; @import url("${web}/kept.css") layer(kept);</style>`,
-      `<svg width="0" height="0"><style type="TEXT/CSS">@import "Import rules/svg a.css"; @import url("${web}/svg.css") layer(svgk); #svgown { color: ${green} }</style></svg>`,
+      // #152: an import whose stylesheet does not load, from the web or
+      // missing, still declares its layer where it is, also after an inlined
+      // stylesheet's rules, and inside an anonymous layer. The rules after
+      // one apply, and "<!--" and "-->" between the rules of a stylesheet
+      // imported with a media query list start none.
+      `<style>@import "Import rules/local.css"; @import url("${web}/late.css") layer(la); @import "Import rules/after.css" layer(lb); @layer la { #after { color: ${red} } }</style>`,
+      `<style>@import "Import rules/nested.css" layer;</style>`,
+      `<svg width="0" height="0"><style type="TEXT/CSS">@import "Import rules/svg a.css"; @import url("${web}/svg.css"); #svgown { color: ${green} }</style></svg>`,
       `<style>@import "Import rules/web fonts.css" screen;</style>`,
       `<style>@import "Import rules/markers.css" screen;</style>`,
       // #155: the page's own stylesheets end where CSS ends them too. A linked
@@ -752,8 +650,10 @@ describe("A page's local files in Obsidian", function () {
       [
         ...["string", "comment", "url", "block", "ghost", "placed", "bom", "layered"],
         ...["linktail", "styletail", "urltail", "ordered", "declared", "conditional"],
-        ...["supported", "unsupported", "local", "webfonts", "markers", "empty"],
+        ...["supported", "unsupported", "supportslayer", "supportslist"],
+        ...["local", "webfonts", "markers", "empty"],
         ...["commentname", "svgown", "svgimported", "printonly", "supportsonly"],
+        ...["after", "nested"],
       ]
         .map((id) => `<p id="${id}">${id}</p>`)
         .join("") + `<div class="scope"><p id="scoped">scoped</p></div>`;
@@ -777,8 +677,11 @@ describe("A page's local files in Obsidian", function () {
       "Import rules/late.css": `#conditional { color: ${red} }`,
       "Import rules/supported.css": `#supported { color: ${green} }`,
       "Import rules/unsupported.css": `#unsupported { color: ${green} }`,
+      "Import rules/supports list.css": `#supportslist { color: ${green} }`,
       "Import rules/scoped.css": `#scoped { color: ${green} }`,
       "Import rules/local.css": `#local { color: ${green} }`,
+      "Import rules/after.css": `#after { color: ${green} }`,
+      "Import rules/nested.css": `@import url("${web}/nested.css") layer(na); @layer nb { #nested { color: ${green} } } @layer na { #nested { color: ${red} } }`,
       "Import rules/web fonts.css": `@import url("${web}/fonts.css"); #webfonts { color: ${green} }`,
       "Import rules/markers.css": `<!-- #markers { color: ${green} } -->`,
       "Import rules/empty.css": "",
@@ -812,9 +715,7 @@ describe("A page's local files in Obsidian", function () {
 
     /**
      * The colors, generated content, and background images of the page's
-     * paragraphs, and its shadow root's, and the imports that count in each:
-     * the file names of their URLs, with their media query lists. Run inside
-     * the frame.
+     * paragraphs, and its shadow root's. Run inside the frame.
      */
     function read() {
       const tree = (root: Document | ShadowRoot) =>
@@ -828,42 +729,10 @@ describe("A page's local files in Obsidian", function () {
             },
           ]),
         );
-      const imports = (root: Document | ShadowRoot) => {
-        const found: string[] = [];
-        const visit = (sheet: CSSStyleSheet) => {
-          let rules: CSSRuleList;
-          try {
-            rules = sheet.cssRules;
-          } catch {
-            // Another origin's stylesheet, whose rules a page cannot read.
-            return;
-          }
-          for (const rule of rules) {
-            if (!(rule instanceof CSSImportRule)) continue;
-            const media = rule.media.mediaText;
-            found.push(`${rule.href.replace(/^.*\//, "")}${media ? ` ${media}` : ""}`);
-            if (rule.styleSheet) visit(rule.styleSheet);
-          }
-        };
-        for (const sheet of root.styleSheets) visit(sheet);
-        return found.sort();
-      };
-      const shadow = document.querySelector("#host")!.shadowRoot!;
       return {
         page: tree(document),
-        shadow: tree(shadow),
-        imports: [imports(document), imports(shadow)],
+        shadow: tree(document.querySelector("#host")!.shadowRoot!),
       };
-    }
-
-    /** What the viewer's frame shows, asked inside it, which a page with scripts on keeps from the window. */
-    async function shown() {
-      await browser.switchFrame(browser.$(`${ACTIVE} iframe.html-page-viewer__frame`));
-      try {
-        return await browser.execute(read);
-      } finally {
-        await browser.switchFrame(null);
-      }
     }
 
     /** What the page shows of each case, in the document and in its shadow root. */
@@ -889,6 +758,8 @@ describe("A page's local files in Obsidian", function () {
         conditional: root.conditional.color,
         supported: root.supported.color === plain ? "not applied" : root.supported.color,
         unsupported: root.unsupported.color === plain ? "not applied" : root.unsupported.color,
+        supportslayer: root.supportslayer.color,
+        supportslist: root.supportslist.color === plain ? "not applied" : root.supportslist.color,
         scoped: root.scoped.color === plain ? "not applied" : root.scoped.color,
         local: root.local.color,
         webfonts: root.webfonts.color,
@@ -897,13 +768,15 @@ describe("A page's local files in Obsidian", function () {
         commentname: root.commentname.color,
         printonly: root.printonly.color,
         supportsonly: root.supportsonly.color,
+        after: root.after.color,
+        nested: root.nested.color,
         svgown: root.svgown.color === plain ? "not applied" : root.svgown.color,
         svgimported: root.svgimported.color === plain ? "not applied" : root.svgimported.color,
       }));
     }
 
     // Whether this host's Chromium applies an import's support conditions,
-    // which Chromium 114 never does (#151).
+    // which Chromium 114 does not (#151).
     let importSupports = false;
     // Whether it applies an SVG <style> whose type is not in lowercase, which
     // Chromium 114 does not (#147).
@@ -942,6 +815,8 @@ describe("A page's local files in Obsidian", function () {
         conditional: green,
         supported: importSupports ? green : "not applied",
         unsupported: "not applied",
+        supportslayer: importSupports ? green : red,
+        supportslist: importSupports ? "not applied" : green,
         // No version of Chromium in Obsidian applies an import with a scope.
         scoped: "not applied",
         local: green,
@@ -951,79 +826,23 @@ describe("A page's local files in Obsidian", function () {
         commentname: green,
         printonly: green,
         supportsonly: green,
+        after: green,
+        nested: green,
         svgown: svgTypeAnyCase ? green : "not applied",
         svgimported: svgTypeAnyCase ? green : "not applied",
       };
     }
 
-    /**
-     * The imports that count in the viewer, in the document and in its shadow
-     * root alike: the web ones, the inner one with its importer's media query
-     * list (#152), and the vault ones that stay imports, which Obsidian's
-     * policy does not load into the page: the missing file, the scoped
-     * import, and on Chromium 114, which reads support conditions as a media
-     * query, the ones with support conditions (#151).
-     */
-    function counted() {
-      const imports = [
-        "fonts.css screen",
-        "kept.css",
-        "missing.css",
-        "scoped.css scope(.scope)",
-        // The kept imports of the stylesheets imported into layers.
-        "p.css print",
-        importSupports ? "s.css" : "s.css supports(display: block)",
-        // Only where the SVG <style> applies.
-        ...(svgTypeAnyCase ? ["svg.css"] : []),
-        ...(importSupports
-          ? []
-          : [
-              "supported.css supports(display: grid)",
-              "unsupported.css supports(display: nonsense)",
-            ]),
-      ].sort();
-      return [imports, imports];
-    }
-
     it("is measured against what Chromium shows of the same page outside Obsidian", async function () {
       const chromium = await inServedPage(files, "Import rules.html", () => browser.execute(read));
-      // Served, the inner web import counts inside its importer's stylesheet.
-      const web = (imports: string[]) =>
-        imports.filter((name) => name === "fonts.css" || name === "kept.css");
-      expect({ cases: cases(chromium), imports: chromium.imports.map(web) }).toEqual({
-        cases: [expected(), expected()],
-        imports: [
-          ["fonts.css", "kept.css"],
-          ["fonts.css", "kept.css"],
-        ],
-      });
+      expect(cases(chromium)).toEqual([expected(), expected()]);
     });
 
     it("applies only the imports that CSS applies, and the rules after them", async function () {
       await openInActiveTab("Import rules.html");
       await waitForPage();
-      const result = await shown();
-      expect({ cases: cases(result), imports: result.imports }).toEqual({
-        cases: [expected(), expected()],
-        imports: counted(),
-      });
-    });
-
-    it("copies no file that only string text names, with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Import rules.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        const result = await shown();
-        expect({ cases: cases(result), imports: result.imports }).toEqual({
-          cases: [expected(), expected()],
-          imports: counted(),
-        });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
+      const result = await inViewerFrame(() => browser.execute(read));
+      expect(cases(result)).toEqual([expected(), expected()]);
     });
   });
 
@@ -1132,19 +951,6 @@ describe("A page's local files in Obsidian", function () {
       await deleteVaultPaths(Object.keys(files));
     });
 
-    /** Sets whether pages open with scripts on, for the pages that open next, without saving it. */
-    async function openWithScripts(on: boolean): Promise<void> {
-      await browser.executeObsidian(
-        ({ app }, id, on) => {
-          const { plugins } = (app as unknown as { plugins: { plugins: Record<string, unknown> } })
-            .plugins;
-          (plugins[id] as { settings: { scriptsOn: boolean } }).settings.scriptsOn = on;
-        },
-        PLUGIN_ID,
-        on,
-      );
-    }
-
     /** Notes when timers run in Obsidian's window, and when a frame gets its copy. */
     async function noteTurns(): Promise<void> {
       await browser.execute(() => {
@@ -1176,28 +982,20 @@ describe("A page's local files in Obsidian", function () {
       return gaps.sort((a, b) => b - a);
     }
 
-    for (const scriptsOn of [false, true])
-      it(`keeps the window responding while preparing it${scriptsOn ? " and copying files, with scripts on" : ""}`, async function () {
-        await openInActiveTab("Saved/Example article.html");
-        await waitForPage();
-        await copyLocalFiles(scriptsOn);
-        await openWithScripts(scriptsOn);
-        try {
-          await noteTurns();
-          await openInActiveTab("Large stylesheet.html");
-          await waitForPage();
-          const gaps = await notedTurns();
-          // At most 0.2 s on a busy host, against 2.3 s in one task without turns,
-          // and 1 s with them where the copy's <style> is put in a document.
-          expect(gaps[0]).toBeLessThan(600);
-          expect(gaps.length).toBeGreaterThan(10);
-          const color = () => getComputedStyle(document.querySelector("#styled")!).color;
-          expect(await inViewerFrame(() => browser.execute(color))).toBe(GREEN_TEXT);
-        } finally {
-          await openWithScripts(false);
-          await copyLocalFiles(false);
-        }
-      });
+    it("keeps the window responding while preparing it", async function () {
+      await openInActiveTab("Saved/Example article.html");
+      await waitForPage();
+      await noteTurns();
+      await openInActiveTab("Large stylesheet.html");
+      await waitForPage();
+      const gaps = await notedTurns();
+      // At most 0.2 s on a busy host, against 2.3 s in one task without turns,
+      // and 1 s with them where the copy's <style> is put in a document.
+      expect(gaps[0]).toBeLessThan(600);
+      expect(gaps.length).toBeGreaterThan(10);
+      const color = () => getComputedStyle(document.querySelector("#styled")!).color;
+      expect(await inViewerFrame(() => browser.execute(color))).toBe(GREEN_TEXT);
+    });
   });
 
   it("stops preparing a page once its tab closes (#158)", async function () {
@@ -1289,20 +1087,6 @@ describe("A page's local files in Obsidian", function () {
       await saveScreenshot("shadow-resources");
       expect(await shadowContent()).toEqual({ image: true, linked: true, imported: true });
     });
-
-    it("copies the files that it names into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Shadow resources.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("shadow-resources-scripts-on");
-        expect(await shadowContent()).toEqual({ image: true, linked: true, imported: true });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
-    });
   });
 
   describe("with a page's <style> whose imports the copy takes in (#177)", function () {
@@ -1364,20 +1148,6 @@ describe("A page's local files in Obsidian", function () {
         expect(text).not.toContain("@import");
       }
       expect(await framePixels(PURPLE)).toBeGreaterThanOrEqual(2 * IMAGE_PIXELS * 0.9);
-    });
-
-    it("copies the files that they name into a page with scripts on, also in a template's content", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Relative URLs.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("relative-style-urls-scripts-on");
-        expect(await framePixels(PURPLE)).toBeGreaterThanOrEqual(3 * IMAGE_PIXELS * 0.9);
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
     });
   });
 
@@ -1516,23 +1286,6 @@ describe("A page's local files in Obsidian", function () {
       expect(await framePixels(RED)).toBe(0);
       // Only the stylesheet is read as one.
       expect(await recordedReads()).toEqual([SHEET]);
-    });
-
-    it("copies their files into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Set strings.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("image-set-strings-scripts-on");
-        expect(await framePixels(GREEN)).toBeGreaterThanOrEqual(
-          2 * IDS.length * IMAGE_PIXELS * 0.9,
-        );
-        expect(await framePixels(RED)).toBe(0);
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
     });
   });
 
@@ -1688,29 +1441,9 @@ describe("A page's local files in Obsidian", function () {
         Object.fromEntries(IGNORED.map((page) => [page, { ignored: "the page's folder" }])),
       );
     });
-
-    it("copies the files that each resolves to into a page with scripts on, also in a template's content", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Late base.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("late-base-scripts-on");
-        // The template's square, which the page's script adds, resolves against the <base>.
-        const green = await framePixels(GREEN);
-        const blue = await framePixels(BLUE);
-        expect({
-          green: Math.round(green / IMAGE_PIXELS),
-          blue: Math.round(blue / IMAGE_PIXELS),
-        }).toEqual({ green: BEFORE.length, blue: AFTER.length + 1 });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
-    });
   });
 
-  describe("with a <base> after the page's images, media, frames, and scripts (#187)", function () {
+  describe("with a <base> after the page's images and media (#187)", function () {
     // Each element names a file of its own in "Late res/": green, or the
     // word "page", beside the page, and blue, or "base", in the folder of the
     // page's <base>, which comes after them, also after a declarative shadow
@@ -1740,7 +1473,6 @@ describe("A page's local files in Obsidian", function () {
       `<video id="vsource" width="1" height="1"><source src="${res}/vsource.webm">`,
       `<track id="track" default kind="subtitles" src="${res}/track.vtt"></video>`,
       `<audio id="audio" src="${res}/audio.wav"></audio>`,
-      `<iframe id="frame" src="${res}/frame.html" width="1" height="1"></iframe>`,
       `<svg width="0" height="0" style="position: absolute"><use id="use" href="${res}/use.svg#s"/>`,
       `<use id="xuse" xlink:href="${res}/xuse.svg#s"/></svg>`,
       svgImages("image", "ximage"),
@@ -1756,11 +1488,12 @@ describe("A page's local files in Obsidian", function () {
     /** The files that the elements before the <base> name, which Chromium resolves against the page. */
     const BEFORE = [
       ...["srcset.png", "source.png", "input.png", "poster.png", "video.webm", "vsource.webm"],
-      ...["track.vtt", "audio.wav", "frame.html", "use.svg", "xuse.svg", "image.png"],
-      ...["ximage.png", "shadow.png", "shadow.webm", "script.js"],
+      ...["track.vtt", "audio.wav", "use.svg", "xuse.svg", "image.png"],
+      ...["ximage.png", "shadow.png", "shadow.webm"],
     ];
     const files: Record<string, string | Buffer> = {
       "Saved/Late attributes.html": elements.join("\n"),
+      [`Saved/${res}/script.js`]: "window.lateScript = true;",
     };
     for (const [folder, color, word] of [
       [`Saved/${res}`, GREEN, "page"],
@@ -1778,8 +1511,6 @@ describe("A page's local files in Obsidian", function () {
       for (const name of ["video.webm", "vsource.webm", "shadow.webm", "audio.wav"])
         files[`${folder}/${name}`] = word;
       files[`${folder}/track.vtt`] = `WEBVTT\n\n00:00.000 --> 01:00.000\n${word}\n`;
-      files[`${folder}/frame.html`] = `<p>${word}</p>`;
-      files[`${folder}/script.js`] = `window.lateScript = "${word}";`;
     }
 
     before(async function () {
@@ -1825,12 +1556,9 @@ describe("A page's local files in Obsidian", function () {
           return browser.execute(() => {
             const repeats = document.querySelectorAll<HTMLImageElement>('img[src$="repeat.png"]');
             const track = document.getElementById("track") as HTMLTrackElement;
-            const frame = document.getElementById("frame") as HTMLIFrameElement;
             return {
               repeat: [...repeats].map((repeat) => repeat.currentSrc),
               track: (track.track.cues?.[0] as VTTCue | undefined)?.text ?? null,
-              frame: frame.contentDocument?.body.textContent ?? null,
-              script: (window as { lateScript?: string }).lateScript ?? null,
             };
           });
         },
@@ -1848,15 +1576,11 @@ describe("A page's local files in Obsidian", function () {
         after: ["later.png", "afterimage.png", "afterximage.png"].map((name) => requested[name]),
         repeat: shown.repeat.map(folderOf),
         track: shown.track,
-        frame: shown.frame,
-        script: shown.script,
       }).toEqual({
         before: Object.fromEntries(BEFORE.map((name) => [name, ["page"]])),
         after: [["base"], ["base"], ["base"]],
         repeat: ["page", "base"],
         track: "page",
-        frame: "page",
-        script: "page",
       });
     });
 
@@ -1881,8 +1605,6 @@ describe("A page's local files in Obsidian", function () {
         vsource: at("#vsource").currentSrc,
         track: at("#track").src,
         audio: at("#audio").currentSrc,
-        frame: at("#frame").src,
-        script: at("script[src]").src,
         use: url(at("#use").getAttribute("href")),
         xuse: url(at("#xuse").getAttributeNS(xlink, "href")),
         images: [...document.querySelectorAll("svg image")].map((image) =>
@@ -1909,62 +1631,18 @@ describe("A page's local files in Obsidian", function () {
         ...Object.fromEntries(
           [
             ...["srcset", "source", "input", "poster", "video", "vsource", "track", "audio"],
-            ...["frame", "script", "use", "xuse", "shadow", "shadowvideo"],
+            ...["use", "xuse", "shadow", "shadowvideo"],
           ].map((name) => [name, "page"]),
         ),
         images: ["page", "page", "base", "base"],
       });
-      // The images that load with scripts off: the first, the srcset's, the
-      // picture's, the input's, the SVG ones, and the shadow root's from
-      // beside the page; the repeat and the SVG ones after the <base> from
-      // its folder.
+      // The images that load: the first, the srcset's, the picture's, the
+      // input's, the SVG ones, and the shadow root's from beside the page; the
+      // repeat and the SVG ones after the <base> from its folder.
       expect({
         green: Math.round((await framePixels(GREEN)) / IMAGE_PIXELS),
         blue: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
       }).toEqual({ green: 7, blue: 3 });
-    });
-
-    it("copies the files that each resolves to into a page with scripts on, also in a template's content", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Late attributes.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("late-attributes-scripts-on");
-        const copied = await inViewerFrame(async () => {
-          await trackLoaded();
-          return browser.execute(() => {
-            const word = (url: string) => (url.startsWith("data:") ? atob(url.split(",")[1]) : url);
-            const shadow = document.getElementById("host")!.shadowRoot!;
-            const media = [
-              ...document.querySelectorAll("video[src], video source, audio"),
-              ...shadow.querySelectorAll("video"),
-            ].map((element) => word((element as HTMLMediaElement | HTMLSourceElement).src));
-            const track = document.getElementById("track") as HTMLTrackElement;
-            return {
-              media,
-              track: (track.track.cues?.[0] as VTTCue | undefined)?.text ?? null,
-              script: (window as { lateScript?: string }).lateScript ?? null,
-            };
-          });
-        });
-        expect({
-          ...copied,
-          // The repeat, the SVG images after the <base>, and the template's
-          // image, which the script adds, come from the <base>'s folder.
-          green: Math.round((await framePixels(GREEN)) / IMAGE_PIXELS),
-          blue: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
-        }).toEqual({
-          media: ["page", "page", "page", "page"],
-          track: "page",
-          script: "page",
-          green: 8,
-          blue: 4,
-        });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
     });
   });
 
@@ -2087,23 +1765,6 @@ describe("A page's local files in Obsidian", function () {
           .sort(),
       });
     });
-
-    it("copies the files that such URLs name into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Rel spaces.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("rel-spaces-scripts-on");
-        expect({
-          blue: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
-          green: await framePixels(GREEN),
-        }).toEqual({ blue: 2, green: 0 });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
-    });
   });
 
   describe("with style attributes that end inside a string or a url( (#194)", function () {
@@ -2170,30 +1831,12 @@ describe("A page's local files in Obsidian", function () {
       await saveScreenshot("open-styles");
       expect(await inViewerFrame(() => browser.execute(read))).toEqual(EXPECTED);
     });
-
-    it("copies the file of such a reference into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Open styles.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("open-styles-scripts-on");
-        expect({
-          green: Math.round((await framePixels(GREEN)) / IMAGE_PIXELS),
-          blue: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
-        }).toEqual({ green: Object.keys(OPEN).length, blue: 1 });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
-    });
   });
 
   describe("with <noscript> content, and text that starts with an empty line (#148)", function () {
-    // A frame with scripts off shows a <noscript>'s content, and one with
-    // scripts on reads it as text. Each image is green, and the stylesheets'
-    // titles name the page's set: A's in the <noscript>, which is none of the
-    // page's with scripts on, then B's.
+    // A frame that runs no scripts shows a <noscript>'s content. Each image is
+    // green, and the stylesheets' titles name the page's set: A's, in the
+    // <noscript>, then B's.
     const image = (name: string) => `<img src="Noscript img/${name}.png" alt="">`;
     const HEAD = `<link rel="stylesheet" title="A" href="Noscript a.css">${image("head")}`;
     const BODY = `<p id="fallback">Fallback</p>${image("body")}`;
@@ -2243,18 +1886,7 @@ describe("A page's local files in Obsidian", function () {
 
     const PRE = "\nAfter an empty line";
 
-    it("is measured against what Chromium shows of the same page outside Obsidian, with scripts on", async function () {
-      expect(await inServedPage(files, "Saved/Noscript.html", () => browser.execute(read))).toEqual(
-        {
-          noscript: [HEAD, BODY],
-          color: "rgb(21, 101, 192)",
-          images: ["page http:"],
-          pre: PRE,
-        },
-      );
-    });
-
-    it("shows it with scripts off", async function () {
+    it("shows it as the rest of the page", async function () {
       await openInActiveTab("Saved/Noscript.html");
       await waitForPage();
       await saveScreenshot("noscript");
@@ -2266,39 +1898,15 @@ describe("A page's local files in Obsidian", function () {
         pre: PRE,
       });
     });
-
-    it("keeps it as text with scripts on, and reads and copies nothing for it", async function () {
-      await copyLocalFiles(true);
-      await openInActiveTab("Saved/Noscript.html");
-      await recordReads("Saved/Noscript");
-      try {
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("noscript-scripts-on");
-        expect(await inViewerFrame(() => browser.execute(read))).toEqual({
-          noscript: [HEAD, BODY],
-          color: "rgb(21, 101, 192)",
-          images: ["page data:"],
-          pre: PRE,
-        });
-        expect(Math.round((await framePixels(GREEN)) / IMAGE_PIXELS)).toBe(1);
-        expect(await recordedReads()).toEqual(["Saved/Noscript b.css"]);
-      } finally {
-        await restoreHost();
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
-    });
   });
 
   describe("with a video's poster, a text track, and an SVG <use> of another file (#196)", function () {
-    // With scripts off, the viewer's frame has Obsidian's origin, which no
-    // vault file has. Chromium loads a text track, without a crossorigin
-    // attribute, and the document of an SVG <use> only from the frame's own
-    // origin, so neither shows. The copy puts no copy of a file in such a page,
-    // whose CSS could read it. A poster loads, but where scripts cannot run,
-    // Chromium shows its media controls on every video, as HTML says, which
-    // cover the bottom of a poster: the served page, whose scripts run, shows
+    // The viewer's frame has Obsidian's origin, which no vault file has.
+    // Chromium loads a text track, without a crossorigin attribute, and the
+    // document of an SVG <use> only from the frame's own origin, so neither
+    // shows. A poster loads, but where scripts cannot run, Chromium shows its
+    // media controls on every video, as HTML says, which cover the bottom of a
+    // poster: the served page, whose scripts run, shows
     // them only with the controls attribute.
     const res = "Media parts";
     const elements = (controls: boolean) =>
@@ -2374,7 +1982,7 @@ describe("A page's local files in Obsidian", function () {
       expect(controlled.poster).toBeLessThan(POSTER_PIXELS * 0.7);
     });
 
-    it("shows the poster under Chromium's controls, and neither the track nor a symbol of another file, with scripts off", async function () {
+    it("shows the poster under Chromium's controls, and neither the track nor a symbol of another file", async function () {
       const controlled = await served(true);
       await openInActiveTab("Saved/Media parts.html");
       await waitForPage();
@@ -2397,41 +2005,17 @@ describe("A page's local files in Obsidian", function () {
         symbol: 0,
       });
     });
-
-    it("copies the poster and the track, but not the <use>'s file, into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Media parts.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        const shown = await inViewerFrame(async () => ({
-          track: await trackCue(),
-          use: await browser.execute(() => document.getElementById("use")!.getAttribute("href")),
-        }));
-        await browser.pause(1000);
-        await saveScreenshot("media-parts-scripts-on");
-        expect({
-          ...shown,
-          poster: (await framePixels(GREEN)) >= POSTER_PIXELS * 0.95,
-          symbol: await framePixels(BLUE),
-        }).toEqual({ track: "page", use: `${res}/use.svg#s`, poster: true, symbol: 0 });
-      } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
-      }
-    });
   });
 
-  describe("with a <base> after the page's background attributes, SVG filter images, and SVG scripts (#198)", function () {
-    // Each element names a file of its own in "Late bg/": a green image, or
-    // the word "page", beside the page, and a blue one, or "base", in the
-    // folder of the page's <base>, which comes after them; the <body>'s
-    // image is orange and red. After the <base> come a cell's background and
-    // an <feImage> of their own. Chromium resolves <feImage> and SVG scripts
-    // as it parses them, and background attributes when it lays the elements
-    // out: the served page's script, just before the <base>, arrives late, so
-    // that it has resolved them before it parses the <base>, as in a longer
-    // page (TESTING.md's limits).
+  describe("with a <base> after the page's background attributes and SVG filter images (#198)", function () {
+    // Each element names a file of its own in "Late bg/": a green image beside
+    // the page, and a blue one in the folder of the page's <base>, which comes
+    // after them; the <body>'s image is orange and red. After the <base> come a
+    // cell's background and an <feImage> of their own. Chromium resolves
+    // <feImage> as it parses it, and background attributes when it lays the
+    // elements out: the served page's script, just before the <base>, arrives
+    // late, so that it has resolved them before it parses the <base>, as in a
+    // longer page (TESTING.md's limits).
     const res = "Late bg";
     const table = (inside: string) => `<table>${inside}</table>`;
     const cell = "<tr><td></td></tr>";
@@ -2458,8 +2042,6 @@ describe("A page's local files in Obsidian", function () {
       ...Object.values(BACKGROUNDS),
       filter("fe"),
       filter("xfe", "xlink:href"),
-      `<svg width="0" height="0"><script href="${res}/svgscript.js"></script>`,
-      `<script xlink:href="${res}/xsvgscript.js"></script></svg>`,
       `<script src="${res}/late.js"></script>`,
       `<base href="Late backgrounds/">`,
       table(`<tr><td id="after" background="${res}/after.png"></td></tr>`),
@@ -2470,15 +2052,13 @@ describe("A page's local files in Obsidian", function () {
       "Saved/Late backgrounds.html": elements.join("\n"),
       [`Saved/${res}/late.js`]: "window.lateDelay = true;",
     };
-    for (const [folder, color, body, word] of [
-      [`Saved/${res}`, GREEN, ORANGE, "page"],
-      [`Saved/Late backgrounds/${res}`, BLUE, RED, "base"],
+    for (const [folder, color, body] of [
+      [`Saved/${res}`, GREEN, ORANGE],
+      [`Saved/Late backgrounds/${res}`, BLUE, RED],
     ] as const) {
       for (const name of [...Object.keys(BACKGROUNDS), "fe", "xfe", "after", "afterfe"])
         files[`${folder}/${name}.png`] = solidPng(64, color);
       files[`${folder}/body.png`] = solidPng(8, body);
-      files[`${folder}/svgscript.js`] = `window.svgScript = "${word}";`;
-      files[`${folder}/xsvgscript.js`] = `window.xsvgScript = "${word}";`;
     }
 
     before(async function () {
@@ -2503,20 +2083,12 @@ describe("A page's local files in Obsidian", function () {
           : url;
     }
 
-    /** What the SVG scripts set, which only a page with scripts on runs. Run in the frame. */
-    function scripts() {
-      const page = window as { svgScript?: string; xsvgScript?: string };
-      return { svgScript: page.svgScript ?? null, xsvgScript: page.xsvgScript ?? null };
-    }
-
     it("is measured against what Chromium resolves in the same page outside Obsidian", async function () {
       const requests: string[] = [];
-      const ran = await inServedPage(
-        files,
-        "Saved/Late backgrounds.html",
-        () => browser.execute(scripts),
-        { requests, delayed: [`Saved/${res}/late.js`] },
-      );
+      await inServedPage(files, "Saved/Late backgrounds.html", async () => undefined, {
+        requests,
+        delayed: [`Saved/${res}/late.js`],
+      });
       const requested: Record<string, string[]> = {};
       for (const request of requests) {
         if (!request.includes(`/${res}/`)) continue;
@@ -2526,12 +2098,9 @@ describe("A page's local files in Obsidian", function () {
       expect({
         before: Object.fromEntries(BEFORE.map((name) => [name, requested[name]])),
         after: [requested["after.png"], requested["afterfe.png"]],
-        ...ran,
       }).toEqual({
         before: Object.fromEntries(BEFORE.map((name) => [name, ["page"]])),
         after: [["base"], ["base"]],
-        svgScript: "page",
-        xsvgScript: "page",
       });
     });
 
@@ -2548,9 +2117,6 @@ describe("A page's local files in Obsidian", function () {
         found[image.parentElement!.id] = url(
           image.getAttribute("href") ?? image.getAttributeNS(xlink, "href"),
         );
-      const [script, xscript] = document.querySelectorAll("svg script");
-      found.svgscript = url(script.getAttribute("href"));
-      found.xsvgscript = url(xscript.getAttributeNS(xlink, "href"));
       return found;
     }
 
@@ -2563,9 +2129,7 @@ describe("A page's local files in Obsidian", function () {
         Object.fromEntries(Object.entries(shown).map(([name, url]) => [name, folderOf(url)])),
       ).toEqual({
         ...Object.fromEntries(
-          [...Object.keys(BACKGROUNDS), "body", "fe", "xfe", "svgscript", "xsvgscript"].map(
-            (name) => [name, "page"],
-          ),
+          [...Object.keys(BACKGROUNDS), "body", "fe", "xfe"].map((name) => [name, "page"]),
         ),
         after: "base",
         afterfe: "base",
@@ -2577,31 +2141,125 @@ describe("A page's local files in Obsidian", function () {
         red: await framePixels(RED),
       }).toEqual({ green: 11, blue: 2, orange: true, red: 0 });
     });
+  });
 
-    it("copies the files that each resolves to into a page with scripts on", async function () {
-      await copyLocalFiles(true);
-      try {
-        await openInActiveTab("Saved/Late backgrounds.html");
-        await clickToolbarButton("Scripts OFF");
-        await waitForPage();
-        await saveScreenshot("late-backgrounds-scripts-on");
-        expect({
-          ...(await inViewerFrame(() => browser.execute(scripts))),
-          green: Math.round((await framePixels(GREEN)) / IMAGE_PIXELS),
-          blue: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
-          orange: (await framePixels(ORANGE)) > 0,
-          red: await framePixels(RED),
-        }).toEqual({
-          svgScript: "page",
-          xsvgScript: "page",
-          green: 11,
-          blue: 2,
-          orange: true,
-          red: 0,
+  describe("with files on the web (#252)", function () {
+    // Ways in which a page can name a file, or a server, on the web. The
+    // page and its frames name files of their own there, by these names, so
+    // that the requests show which of them Chromium loads.
+    const LOADED = [
+      ...["link.css", "import.css", "font.woff2", "background.png", "attribute.png"],
+      ...["preload.png", "prefetch.png", "img.png", "srcset.png", "source.png", "input.png"],
+      ...["poster.png", "video.webm", "audio.wav", "track.vtt", "cell.png", "image.png"],
+      ...["feimage.png", "frame.html", "object.html", "embed.html", "srcdoc.png", "data.png"],
+      ...["framed.png", "refresh.html", "data-refresh.html"],
+    ];
+    const image = (src: string) => `<img src="${src}" alt="" width="64" height="64">`;
+    const refresh = (url: string) => `<meta http-equiv="refresh" content="0; url=${url}">`;
+    const files = (web: string): Record<string, string | Buffer> => ({
+      "Saved/Web files.html": [
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Web files</title>`,
+        `<meta http-equiv="x-dns-prefetch-control" content="on"><link rel="preconnect" href="${web}">`,
+        `<link rel="dns-prefetch" href="${web}"><link rel="stylesheet" href="${web}/link.css">`,
+        `<link rel="preload" as="image" href="${web}/preload.png">`,
+        `<link rel="prefetch" href="${web}/prefetch.png">`,
+        `<style>@import url("${web}/import.css");`,
+        `@font-face { font-family: Web; src: url("${web}/font.woff2") }`,
+        `p { font-family: Web; background: url("${web}/background.png") }</style></head>`,
+        `<body><p style="list-style: inside url('${web}/attribute.png'); display: list-item">Text</p>`,
+        // The page's own files, which show: one in the vault, and one in the page.
+        image("2026-01-15/figure.png"),
+        image(`data:image/png;base64,${solidPng(64, BLUE).toString("base64")}`),
+        image(`${web}/img.png`),
+        `<img srcset="${web}/srcset.png 1x" alt="">`,
+        `<picture><source srcset="${web}/source.png"><img alt=""></picture>`,
+        `<input type="image" src="${web}/input.png" alt="">`,
+        `<video poster="${web}/poster.png"></video><video src="${web}/video.webm"></video>`,
+        `<audio src="${web}/audio.wav" preload="auto"></audio>`,
+        `<video crossorigin><track default src="${web}/track.vtt"></video>`,
+        `<table><tr><td background="${web}/cell.png">Cell</td></tr></table>`,
+        `<svg><image href="${web}/image.png" width="8" height="8"/><filter id="f">`,
+        `<feImage href="${web}/feimage.png"/></filter><rect width="8" height="8" filter="url(#f)"/></svg>`,
+        `<iframe src="${web}/frame.html"></iframe><object data="${web}/object.html"></object>`,
+        `<embed src="${web}/embed.html">`,
+        `<iframe srcdoc="${image(`${web}/srcdoc.png`).replaceAll('"', "&quot;")}"></iframe>`,
+        `<iframe src="data:text/html,${encodeURIComponent(image(`${web}/data.png`))}"></iframe>`,
+        // Frames that take themselves to the web.
+        `<iframe srcdoc="${refresh(`${web}/refresh.html`).replaceAll('"', "&quot;")}"></iframe>`,
+        `<iframe src="data:text/html,${encodeURIComponent(refresh(`${web}/data-refresh.html`))}"></iframe>`,
+        `<iframe src="Web frame.html"></iframe></body></html>`,
+      ].join("\n"),
+      "Saved/Web frame.html": image(`${web}/framed.png`),
+      "Saved/2026-01-15/figure.png": solidPng(64, GREEN),
+    });
+
+    /** A server on the web, with the files that it was asked for and how often it was connected to. */
+    async function webServer() {
+      const asked = new Set<string>();
+      let connections = 0;
+      const server = http.createServer((request, response) => {
+        const name = (request.url ?? "/").slice(1);
+        asked.add(name);
+        response.writeHead(200, {
+          "Content-Type": SERVED_TYPES[path.extname(name).slice(1)] ?? "text/html; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+          "Cache-Control": "no-store",
         });
+        response.end(name.endsWith(".png") ? solidPng(64, RED) : "");
+      });
+      server.on("connection", () => (connections += 1));
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return {
+        origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        asked: () => [...asked].sort(),
+        connections: () => connections,
+        async close() {
+          server.closeAllConnections();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        },
+      };
+    }
+
+    let web: Awaited<ReturnType<typeof webServer>>;
+    beforeEach(async function () {
+      web = await webServer();
+    });
+    afterEach(async function () {
+      await web.close();
+    });
+
+    it("is measured against what Chromium loads for the same page outside Obsidian", async function () {
+      await inServedPage(files(web.origin), "Saved/Web files.html", async () => {
+        await browser
+          .waitUntil(async () => LOADED.every((name) => web.asked().includes(name)), {
+            timeout: 10_000,
+          })
+          .catch(() => undefined);
+      });
+      expect(web.asked()).toEqual([...LOADED].sort());
+    });
+
+    it("loads none of them, connects to no server, and shows the vault's files and the page's own", async function () {
+      const page = files(web.origin);
+      const created = ["Saved/Web files.html", "Saved/Web frame.html"];
+      await createVaultFiles(Object.fromEntries(created.map((name) => [name, page[name]])));
+      try {
+        await openInActiveTab("Saved/Web files.html");
+        await waitForPage();
+        // Longer than Chromium waits with what it loads when it is idle.
+        await browser.pause(2_000);
+        await saveScreenshot("web-files");
+        expect({ asked: web.asked(), connections: web.connections() }).toEqual({
+          asked: [],
+          connections: 0,
+        });
+        expect({
+          vault: Math.round((await framePixels(GREEN)) / IMAGE_PIXELS),
+          page: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
+          web: await framePixels(RED),
+        }).toEqual({ vault: 1, page: 1, web: 0 });
       } finally {
-        await clickToolbarButton("Scripts ON");
-        await copyLocalFiles(false);
+        await deleteVaultPaths(created);
       }
     });
   });
@@ -2611,38 +2269,6 @@ describe("A page's local files in Obsidian", function () {
     await waitForPage();
     expect(await framePixels(GREEN)).toBeGreaterThanOrEqual(IMAGE_PIXELS * 0.9);
     expect(await framePixels(RED)).toBe(0);
-  });
-
-  it("isolates the page from the vault's files while scripts are on", async function () {
-    await openInActiveTab("Saved/Example article.html");
-    await clickToolbarButton("Scripts OFF");
-    await waitForPage();
-    // A known limit: with scripts, the page has an opaque origin, which
-    // Obsidian does not serve vault files to.
-    await expectNoPixels(GREEN, "scripts on");
-    await clickToolbarButton("Scripts ON");
-  });
-
-  it("gives a frame with scripts on an opaque origin in Obsidian's main process from the start (#83)", async function () {
-    await openInActiveTab("Saved/Example article.html");
-    await waitForPage();
-    // Obsidian serves vault files to a frame by the origin its main process
-    // records, which it updates only once it learns that the frame's page
-    // committed. Read right after the click, the record shows the frame as it
-    // was created, before its page loads.
-    const created = await recordedFramesAfterClick("Scripts OFF");
-    await waitForPage();
-    const loaded = await recordedFrames();
-    // With scripts off again, the frame keeps Obsidian's origin, which the
-    // record shows; the tab is back as the next test expects it.
-    await clickToolbarButton("Scripts ON");
-    await waitForPage();
-    const scriptsOff = await recordedFrames();
-    expect({ created, loaded, scriptsOff }).toEqual({
-      created: { frames: 1, origins: ["null"] },
-      loaded: { frames: 1, origins: ["null"] },
-      scriptsOff: { frames: 1, origins: ["app://obsidian.md"] },
-    });
   });
 
   describe("on a page that preparing could fail on", function () {
@@ -2727,7 +2353,7 @@ describe("A page's local files in Obsidian", function () {
     });
   });
 
-  it("lets the viewer read the rendered page while scripts are off", async function () {
+  it("lets the viewer read the rendered page", async function () {
     await openInActiveTab("Saved/Example article.html");
     await waitForPage();
     const heading = await browser.executeObsidian(() => {
@@ -2817,22 +2443,6 @@ async function writeVaultFile(filePath: string, text: string): Promise<void> {
     },
     filePath,
     text,
-  );
-}
-
-/**
- * Turns the **Local files with scripts on** setting on or off for the pages
- * that render next, without saving it, which settings.e2e.ts tests.
- */
-async function copyLocalFiles(on: boolean): Promise<void> {
-  await browser.executeObsidian(
-    ({ app }, id, on) => {
-      const plugins = (app as unknown as { plugins: { plugins: Record<string, unknown> } }).plugins;
-      (plugins.plugins[id] as { settings: { copyLocalFiles: boolean } }).settings.copyLocalFiles =
-        on;
-    },
-    PLUGIN_ID,
-    on,
   );
 }
 
@@ -3009,10 +2619,7 @@ async function servedPixels<K extends string>(
   }
 }
 
-/**
- * Runs `read` inside the active tab's frame, which a page with scripts on
- * keeps from the window, but not from WebDriver.
- */
+/** Runs `read` inside the active tab's frame. */
 async function inViewerFrame<T>(read: () => Promise<T>): Promise<T> {
   await browser.switchFrame(browser.$(`${ACTIVE} iframe.html-page-viewer__frame`));
   try {

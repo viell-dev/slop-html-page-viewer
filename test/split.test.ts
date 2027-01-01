@@ -87,7 +87,7 @@ describe("pairing a page's elements with their source lines", () => {
 
   describe("in shadow roots (#124)", () => {
     /**
-     * The page as the frame shows it with scripts off: the view's copy, parsed
+     * The page as the frame shows it: the view's copy, parsed
      * as Chromium parses it, which jsdom does not. A template that declares a
      * shadow root gives its content to its parent, if that can host one and
      * has none yet, and is left out. Chromium 150 reads only `shadowrootmode`;
@@ -99,7 +99,7 @@ describe("pairing a page's elements with their source lines", () => {
         vaultUrl: "app://vault-id/vault/",
         read: () => Promise.resolve(null),
       };
-      const { html } = await preparePage(source, context, { openShadowRoots: true });
+      const { html } = await preparePage(source, context);
       const doc = new DOMParser().parseFromString(html, "text/html");
       const attach = (root: ParentNode): void => {
         for (const template of root.querySelectorAll("template")) {
@@ -995,17 +995,6 @@ describe("the split view", () => {
       delete (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
     input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-
-  it("says that the two sides scroll apart while scripts are on", async () => {
-    const harness = await Harness.load({ scriptsOn: true });
-    const view = harness.newView();
-    harness.open(view, "Notes.html", PAGE);
-    button(view, "Split").click();
-    assert.match(
-      view.contentEl.querySelector(".html-page-viewer__security")?.textContent ?? "",
-      /scroll apart while scripts are on/,
-    );
   });
 });
 describe("measuring again", () => {

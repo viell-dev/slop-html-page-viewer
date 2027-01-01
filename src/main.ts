@@ -75,8 +75,8 @@ export default class HtmlPageViewerPlugin extends Plugin implements SettingsHost
   }
 
   /**
-   * Changes and saves settings. Open tabs keep their Theme and Scripts state,
-   * which the settings choose only for what opens next; wrapping applies at once.
+   * Changes and saves settings. Open tabs keep their Theme state, which the
+   * settings choose only for what opens next; wrapping applies at once.
    */
   async updateSettings(change: Partial<ViewerSettings>): Promise<void> {
     this.settings = { ...this.settings, ...change };

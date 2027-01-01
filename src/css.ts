@@ -74,8 +74,6 @@ export interface CssImport {
   start: number;
   end: number;
   reference: string;
-  /** Where the import's conditions start, just after its reference. */
-  conditionsStart: number;
   /**
    * The import's conditions, or null for conditions that have no block form:
    * a scope (CSS Cascade 6), a layer name that is not one, empty support
@@ -500,8 +498,7 @@ function layerName(css: string, tokens: readonly CssToken[], from: number, to: n
  * it starts with neither `layer` nor `scope`, which CSS Cascade 5 and 6 put
  * before it, and has no function at its top level, such as a second
  * `layer()` or `supports()`, `scope()`, or part of a media query that the
- * plugin does not read, which keeps the import as an import for the browser
- * to decide. Strings and comments name none of them.
+ * plugin does not read. Strings and comments name none of them.
  */
 function isMediaList(tokens: readonly CssToken[], from: number, to: number): boolean {
   const blocks: string[] = [];
@@ -636,53 +633,8 @@ function importRule(
     start: tokens[rule.start].start,
     end: semicolon.end,
     reference: resource.value,
-    conditionsStart: resource.end,
     conditions: importConditions(css, tokens, i + 1, rule.end - 1),
   };
-}
-
-/** The index of the first token that starts at or after `offset`. */
-function tokenAt(tokens: readonly CssToken[], offset: number): number {
-  let low = 0;
-  let high = tokens.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (tokens[middle].start < offset) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
-/**
- * Which imports after it a stylesheet's text keeps from counting, from least
- * to most: none, as it holds only what CSS discards between rules (`blank`);
- * none, as it holds only what CSS allows anywhere among imports; those after
- * an import before it, as it also holds `@layer` statements, which CSS allows
- * only before the first import; or all of them, as it holds any other rule.
- */
-export type ImportStop = "blank" | "none" | "after-import" | "all";
-
-/**
- * What the text from `from` to `to` keeps later imports from (`ImportStop`),
- * when it is made of whole top-level rules and starts a stylesheet or follows
- * text that imports may follow (`importPlace`).
- */
-export function importStop(tokens: readonly CssToken[], from: number, to: number): ImportStop {
-  let stop: ImportStop = "blank";
-  for (let i = tokenAt(tokens, from); i < tokens.length && tokens[i].start < to;) {
-    if (betweenRules(tokens[i])) {
-      i++;
-      continue;
-    }
-    if (tokens[i].kind !== "at-keyword") return "all";
-    const rule = topLevelRule(tokens, i);
-    const place = importPlace(tokens, rule);
-    if (place === "other") return "all";
-    if (place === "layer statement") stop = "after-import";
-    else if (stop === "blank") stop = "none";
-    i = rule.end;
-  }
-  return stop;
 }
 
 /**

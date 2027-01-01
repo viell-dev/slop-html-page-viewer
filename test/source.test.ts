@@ -288,15 +288,11 @@ describe("the source view's place after its tab moves (#135)", () => {
    * Chromium shows an element that Obsidian took out of the page and inserted
    * again. A source 0 pixels high is not laid out, and has no width either.
    * With `observers`, the view's window has ResizeObservers, which `report`
-   * runs. With `scriptsOn`, pages open with scripts on.
+   * runs.
    */
   async function movedSource(
     mode = "Source",
-    {
-      data = SHORT,
-      observers = false,
-      scriptsOn = false,
-    }: { data?: string; observers?: boolean; scriptsOn?: boolean } = {},
+    { data = SHORT, observers = false }: { data?: string; observers?: boolean } = {},
   ): Promise<{
     harness: Harness;
     view: HtmlView & { onResize(): void };
@@ -312,7 +308,7 @@ describe("the source view's place after its tab moves (#135)", () => {
     observed: ReturnType<typeof resizeObservers>["observers"];
   }> {
     const observing = observers ? resizeObservers(window) : null;
-    const harness = await Harness.load({ scriptsOn });
+    const harness = await Harness.load();
     const view = harness.newView() as HtmlView & { onResize(): void };
     document.body.append(view.contentEl);
     harness.open(view, "page.html", data);
@@ -658,18 +654,14 @@ describe("the source view's place after its tab moves (#135)", () => {
     assert.deepEqual(scrolledTo, []);
   });
 
-  // The split view with scripts on has no page that the view can reach, so its
-  // source goes back as the Source view's does (#204).
-  for (const mode of ["Source", "Split"]) {
-    const scriptsOn = mode === "Split";
-    const issue = scriptsOn ? "with scripts on, #204" : "#189";
-    const options = { data: LONG, observers: true, scriptsOn };
+  describe("when its tab hides or moves (#189)", () => {
+    const options = { data: LONG, observers: true };
 
     // Chromium lays the source out again as far down as it was when its tab
     // shows again, which shows other lines where its pane changed width, and
     // reports no scroll for that.
-    it(`goes back to its line when its tab shows again after its pane changed width while hidden (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`goes back to its line when its tab shows again after its pane changed width while hidden`, async () => {
+      const shown = await movedSource("Source", options);
       try {
         const { lines, scroll, jump, resize, scrolledTo, report, observed, source } = shown;
         assert.equal(observed.length, 1, "an observer of its window");
@@ -698,8 +690,8 @@ describe("the source view's place after its tab moves (#135)", () => {
 
     // In a new window, Obsidian 1.5.3 first lays the view out with no width,
     // where each line is as high as its characters are many.
-    it(`takes its source for shown only once it has a width (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`takes its source for shown only once it has a width`, async () => {
+      const shown = await movedSource("Source", options);
       try {
         const { lines, scroll, jump, resize, widen, scrolledTo, report } = shown;
         report();
@@ -721,8 +713,8 @@ describe("the source view's place after its tab moves (#135)", () => {
       }
     });
 
-    it(`keeps no scroll that its source reports while hidden (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`keeps no scroll that its source reports while hidden`, async () => {
+      const shown = await movedSource("Source", options);
       try {
         const { scroll, jump, resize, scrolledTo, report } = shown;
         report();
@@ -741,8 +733,8 @@ describe("the source view's place after its tab moves (#135)", () => {
       }
     });
 
-    it(`watches its source in the window that its tab moved to, at the layout change there (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`watches its source in the window that its tab moved to, at the layout change there`, async () => {
+      const shown = await movedSource("Source", options);
       const popout = new JSDOM("<!doctype html><html><body></body></html>")
         .window as unknown as Window;
       try {
@@ -774,8 +766,8 @@ describe("the source view's place after its tab moves (#135)", () => {
       }
     });
 
-    it(`tells the layout change a showing that its first window's watch did not report, after a move (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`tells the layout change a showing that its first window's watch did not report, after a move`, async () => {
+      const shown = await movedSource("Source", options);
       const popout = new JSDOM("<!doctype html><html><body></body></html>")
         .window as unknown as Window;
       try {
@@ -800,8 +792,8 @@ describe("the source view's place after its tab moves (#135)", () => {
 
     // Obsidian 1.5.3 lays a new window's elements out before its styles arrive
     // there, and the source's lines then take other heights under it (#165).
-    it(`goes back to its line when the lines of its source change size soon after a move to a new window (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`goes back to its line when the lines of its source change size soon after a move to a new window`, async () => {
+      const shown = await movedSource("Source", options);
       const popout = new JSDOM("<!doctype html><html><body></body></html>")
         .window as unknown as Window;
       try {
@@ -839,8 +831,8 @@ describe("the source view's place after its tab moves (#135)", () => {
     // Obsidian puts the source back, and the new window lays it out at another
     // height before Chromium reports that: it is neither as far down as it was
     // nor at its end then.
-    it(`goes back to its line at its first scroll report in a new window (${issue}, #218)`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`goes back to its line at its first scroll report in a new window (#218)`, async () => {
+      const shown = await movedSource("Source", options);
       const popout = new JSDOM("<!doctype html><html><body></body></html>")
         .window as unknown as Window;
       try {
@@ -860,8 +852,8 @@ describe("the source view's place after its tab moves (#135)", () => {
 
     // A scroll that the reader has made and that Chromium has yet to report
     // is theirs, also where the lines change size meanwhile.
-    it(`leaves its source where the reader's input in it can still be unreported, when its lines change size after a move to a new window (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`leaves its source where the reader's input in it can still be unreported, when its lines change size after a move to a new window`, async () => {
+      const shown = await movedSource("Source", options);
       const popout = new JSDOM("<!doctype html><html><body></body></html>")
         .window as unknown as Window;
       try {
@@ -893,13 +885,13 @@ describe("the source view's place after its tab moves (#135)", () => {
       }
     });
 
-    it(`stops watching its source when the view shows another source or none (${issue})`, async () => {
-      const shown = await movedSource(mode, options);
+    it(`stops watching its source when the view shows another source or none`, async () => {
+      const shown = await movedSource("Source", options);
       try {
         const { view, observed } = shown;
         button(view, "Rendered").click();
         assert.equal(observed[0].connected, false);
-        button(view, mode).click();
+        button(view, "Source").click();
         assert.deepEqual(
           observed.map((observer) => observer.connected),
           [false, true],
@@ -908,5 +900,5 @@ describe("the source view's place after its tab moves (#135)", () => {
         endObservers();
       }
     });
-  }
+  });
 });

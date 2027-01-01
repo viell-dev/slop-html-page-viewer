@@ -18,11 +18,9 @@ export class TFile {
   readonly name: string;
   readonly basename: string;
   readonly extension: string;
-  readonly stat: { readonly size: number };
 
-  constructor(path: string, size = 0) {
+  constructor(path: string) {
     this.path = path;
-    this.stat = { size };
     this.name = path.slice(path.lastIndexOf("/") + 1);
     const dot = this.name.lastIndexOf(".");
     this.basename = dot === -1 ? this.name : this.name.slice(0, dot);
@@ -105,8 +103,6 @@ export function resourcePath(file: TFile): string {
 export class App {
   readonly files = new Map<string, string>();
   readonly reads: string[] = [];
-  /** The files read as bytes, as the view copies them into a page (#11). */
-  readonly binaryReads: string[] = [];
   /** The tabs that `getLeaf` created. */
   readonly leaves: WorkspaceLeaf[] = [];
   /** The tabs that have been active, the active one first, from which `getLeaf` chooses. */
@@ -136,18 +132,13 @@ export class App {
     },
     getResourcePath: (file: TFile): string => resourcePath(file),
     getAbstractFileByPath: (path: string): TFile | null => {
-      const text = this.files.get(path);
-      return text === undefined ? null : new TFile(path, new TextEncoder().encode(text).length);
+      return this.files.has(path) ? new TFile(path) : null;
     },
     getRoot: (): null => null,
     // Obsidian 1.5.3 and 1.15.1 drop a leading byte order mark, as resources.e2e.ts shows.
     cachedRead: async (file: TFile): Promise<string> => {
       const text = this.files.get(file.path) ?? "";
       return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-    },
-    readBinary: async (file: TFile): Promise<ArrayBuffer> => {
-      this.binaryReads.push(file.path);
-      return new TextEncoder().encode(this.files.get(file.path) ?? "").buffer;
     },
     read: async (file: TFile): Promise<string> => {
       this.reads.push(file.path);

@@ -16,10 +16,10 @@ export interface FindTarget {
 export interface FindHost {
   readonly contentEl: HTMLElement;
   /**
-   * What the view shows, to find `query` in: null while there is nothing to
-   * search yet, and a message where the view cannot search.
+   * What the view shows, to find `query` in, or null while there is nothing to
+   * search yet.
    */
-  findTarget(query: string): FindTarget | string | null;
+  findTarget(query: string): FindTarget | null;
   /** Gives the keys to what the view shows. */
   focusShown(): void;
   /** The find bar has scrolled what the view shows to a match. */
@@ -174,8 +174,8 @@ export class FindBar {
     if (!this.isOpen || !this.bar || !this.host.contentEl.contains(this.bar)) return;
     this.clearMatches();
     const target = this.host.findTarget(this.query);
-    if (target === null || typeof target === "string") {
-      this.setCount(target ?? "");
+    if (target === null) {
+      this.setCount("");
       return;
     }
     const { ranges, more } = findRanges(target.runs, this.query);
