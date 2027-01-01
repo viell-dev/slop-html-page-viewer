@@ -1558,7 +1558,7 @@ describe("the split view after its tab moves to a new window (#165)", () => {
     }
   });
 
-  it("has the source lead from where it is when it moved since it led, as scroll anchoring moves it", async () => {
+  it("keeps the line that the source led from at a resize of its lines, also where scroll anchoring moved it", async () => {
     const moved = await movedToNewWindow();
     const { page, source, report, frames } = moved;
     try {
@@ -1566,12 +1566,15 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       source.readerScrolls(150);
       frames.run();
       assert.deepEqual(page.scrolledTo, [500]);
-      // Chromium keeps line 8 at the source's top as the lines move.
+      // Chromium keeps a part of line 8 where it was as the lines move, and
+      // reports that in the next frame.
       source.lines.height = 18;
-      source.jump(136);
+      source.jump(145);
       report();
+      assert.deepEqual(source.scrolledTo, [136], "back at line 8's top");
+      source.readerScrolls(136);
       frames.run();
-      assert.deepEqual(source.scrolledTo, []);
+      assert.deepEqual(source.scrolledTo, [136]);
       assert.deepEqual(page.scrolledTo, [500], "the page is at line 8's paragraph already");
     } finally {
       moved.close();
@@ -1658,9 +1661,13 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       frames.run();
       source.lines.height = 40;
       report();
+      assert.deepEqual(source.scrolledTo, [290], "back at line 8");
+      // In the next frame, the lines are laid out anew once more, and Chromium
+      // reports the source's scroll before the size of its lines.
       source.lines.height = 18;
+      source.readerScrolls(290);
       report();
-      assert.deepEqual(source.scrolledTo, [290, 136], "back at line 8 each time");
+      assert.deepEqual(source.scrolledTo, [290, 136], "back at line 8 again");
       frames.run();
       assert.deepEqual(page.scrolledTo, [500], "the page is at line 8's paragraph already");
     } finally {
@@ -1683,6 +1690,60 @@ describe("the split view after its tab moves to a new window (#165)", () => {
       }
       assert.deepEqual(source.scrolledTo, [150, 290, 136], "the source follows to line 8 again");
       assert.deepEqual(page.scrolledTo, []);
+    } finally {
+      moved.close();
+    }
+  });
+
+  // A narrower window wraps the page's text too, and Chromium's scroll
+  // anchoring then scrolls the page, which it reports in the next frame,
+  // before the page has followed the source.
+  it("keeps the source leading at a resize that scrolls the page too, unless the reader scrolls the page then", async () => {
+    for (const reader of [false, true]) {
+      const moved = await movedToNewWindow();
+      const { page, source, report, frames } = moved;
+      try {
+        report();
+        // Halfway through line 8, paragraph 6's.
+        source.readerScrolls(160);
+        frames.run();
+        assert.deepEqual(page.scrolledTo, [550]);
+        source.lines.height = 40;
+        page.height = 120;
+        page.scrollY = 650;
+        report();
+        assert.deepEqual(source.scrolledTo, [310], "halfway through line 8");
+        readerScrollsPage(page, reader ? 720 : 650);
+        frames.run();
+        if (reader) {
+          assert.deepEqual(source.scrolledTo, [310, 330], "line 9, paragraph 7's");
+          assert.deepEqual(page.scrolledTo, [550]);
+        } else {
+          assert.deepEqual(source.scrolledTo, [310]);
+          assert.deepEqual(page.scrolledTo, [550, 660], "halfway through paragraph 6");
+        }
+      } finally {
+        moved.close();
+      }
+    }
+  });
+
+  it("keeps the page leading at a resize where scroll anchoring moved the source", async () => {
+    const moved = await movedToNewWindow();
+    const { page, source, report, frames } = moved;
+    try {
+      report();
+      // Halfway through paragraph 6, on line 8.
+      readerScrollsPage(page, 550);
+      frames.run();
+      assert.deepEqual(source.scrolledTo, [160]);
+      source.lines.height = 40;
+      source.jump(300);
+      report();
+      source.readerScrolls(300);
+      frames.run();
+      assert.deepEqual(source.scrolledTo, [160, 310], "the source follows to line 8 again");
+      assert.deepEqual(page.scrolledTo, [], "the page stays");
     } finally {
       moved.close();
     }

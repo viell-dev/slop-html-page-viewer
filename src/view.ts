@@ -993,6 +993,11 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
           if (source.clientHeight === 0 || source.clientWidth === 0) return;
           points.again();
           lineTops.again();
+          // Where a side's content moved, Chromium's scroll anchoring can have
+          // scrolled the side, which it reports in the next frame. That is not
+          // the reader's scrolling, and takes no lead from the other side.
+          follower.passOver("source");
+          follower.passOver("page");
           if (follower.leading !== "source") {
             follower.again();
             return;

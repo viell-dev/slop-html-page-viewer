@@ -684,8 +684,9 @@ without app.css. Each of these fails a unit test:
 - In the split view: not putting the sides in step again, or doing so after every move or without
   recording the window; doing so without measuring the source or the page again, or without a side
   leading again; not keeping the line of a source that led last, keeping it whatever led last, or
-  not having the page follow it; a lead that waits taken for none; the observer's signal that never
-  aborts; and a time limit of 0 ms or an hour. `split.test.ts`.
+  not having the page follow it; either side leading by a scroll that Chromium's scroll anchoring
+  made; a lead that waits taken for none; the observer's signal that never aborts; and a time limit
+  of 0 ms or an hour. `split.test.ts`.
 - In the follower: the page leading again whatever led last; leading again while a side waits to
   lead; and the last leader recorded only when the other side moved, or had a target.
   `split.test.ts`.
@@ -1261,13 +1262,15 @@ on the web in `resources.e2e.ts`.
   seconds of showing the page there, as the **Source** view does, so also when the window is resized
   before or after its styles arrive (#260). The page leads again, or, where the source led last, the
   source keeps the line that it showed and the page follows it: the reader's or the find bar's line,
-  or the one that its kept place put it back at after the move. It keeps that line also where
-  Chromium has left it at its end, short of there; only `split.test.ts` tests the end (#195). Styles
-  that arrive later, and later changes of the layout, leave the sides as they are until the next
-  scroll, the source up to some lines off: 392 px with the source narrowed 2.3 s after the move, on
-  1.16.2. `move.e2e.ts` holds the new window's app.css back until the view has followed the page,
-  and then the reader's scroll of the source, in every run. In one of its tests, the source also
-  narrows twice, once before app.css and once with it, which stands in for a resized window on both
+  or the one that its kept place put it back at after the move. It keeps that line, as far into it
+  as it was, also where Chromium has left it at its end, short of there, or its scroll anchoring has
+  kept another part of the line in place. Nor does the other side lead where scroll anchoring has
+  scrolled it. Only `split.test.ts` tests the end (#195) and the anchoring. Styles that arrive
+  later, and later changes of the layout, leave the sides as they are until the next scroll, the
+  source up to some lines off: 392 px with the source narrowed 2.3 s after the move, on 1.16.2.
+  `move.e2e.ts` holds the new window's app.css back until the view has followed the page, and then
+  the reader's scroll of the source, in every run. In one of its tests, the source also narrows
+  twice, once before app.css and once with it, which stands in for a resized window on both
   versions. When such a test fails, its error lists the sizes that the source's lines and the window
   took, and when. On 1.15.1 the source's lines have their height without app.css, so holding it back
   moves nothing, and the test cannot show a drift there. In the test, the styles mostly arrive more
