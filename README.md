@@ -11,7 +11,9 @@ The fork is not in Obsidian's community plugin directory. It is built for its ow
 [releases](https://github.com/viell-dev/slop-html-page-viewer/releases) are for installing by hand,
 and anyone may use it under the license.
 
-This guide describes **0.6.0**, the latest installable release, on **Linux desktop**.
+This guide describes **0.6.0**, the latest full release, on **Linux desktop**. Notices marked
+**Unreleased** describe what has changed since; the test version
+[0.7.0-rc.1](.github/release-notes/0.7.0-rc.1.md) has those changes.
 See [troubleshooting](#troubleshooting) for help and [the security model](#security-model) for
 what a page can access.
 

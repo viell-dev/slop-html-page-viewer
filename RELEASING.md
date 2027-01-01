@@ -105,6 +105,10 @@ and pending human requests before preparing a version.
      README's documented version. Keep notices for changes excluded from this release in
      **Unreleased**. State affected versions for compatibility and security changes; check defaults
      and compatibility against manifests, settings, and tests.
+   - For a prerelease, leave the notices and the **Unreleased** entries where they are, since the
+     README's installation link and its guidance are for the newest full release. Name the prerelease
+     beside the README's documented version, and give it a changelog section that says which release
+     it is a candidate of. The full release then promotes them.
 3. `npm test` checks that these files agree, and `node scripts/release.ts check <version>` checks
    the version as the workflow will.
 4. The pull request gets an in-depth independent review of everything since the previous release,
