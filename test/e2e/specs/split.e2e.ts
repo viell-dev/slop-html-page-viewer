@@ -130,6 +130,82 @@ async function topLine(): Promise<number> {
   }, ACTIVE);
 }
 
+/** The page of `withHeldPage`, whose paragraph N is on line 1 + N. */
+const HELD_PAGE = "Held page.html";
+
+/**
+ * Runs `run` with HELD_PAGE in the vault, and deletes it again. The viewer
+ * waits for its stylesheet while it prepares the page, until `release`.
+ */
+async function withHeldPage(run: (release: () => Promise<void>) => Promise<void>): Promise<void> {
+  const paragraphs = Array.from({ length: 200 }, (_, index) => `<p>Paragraph ${index + 1} </p>`);
+  const files = {
+    [HELD_PAGE]: ['<link rel="stylesheet" href="Held page.css">', ...paragraphs].join("\n"),
+    "Held page.css": "p { color: green }",
+  };
+  await browser.executeObsidian(async ({ app }, files) => {
+    for (const [path, text] of Object.entries(files)) await app.vault.create(path, text);
+    const vault = app.vault as unknown as {
+      cachedRead(file: { path: string }): Promise<string>;
+    };
+    const own = Object.hasOwn(vault, "cachedRead");
+    const read = vault.cachedRead;
+    const held = new Promise<void>((resolve) => {
+      Object.assign(window, { e2eRelease: resolve });
+    });
+    vault.cachedRead = async (file) => {
+      if (file.path === "Held page.css") await held;
+      return read.call(vault, file);
+    };
+    Object.assign(window, {
+      e2eRestore: () => {
+        if (own) vault.cachedRead = read;
+        else delete (vault as { cachedRead?: unknown }).cachedRead;
+      },
+    });
+  }, files);
+  const release = () =>
+    browser.execute(() => (window as unknown as { e2eRelease(): void }).e2eRelease());
+  try {
+    await run(release);
+  } finally {
+    await release();
+    await browser.execute(() => (window as unknown as { e2eRestore(): void }).e2eRestore());
+    await browser.executeObsidian(async ({ app }, paths) => {
+      for (const path of paths) {
+        const file = app.vault.getAbstractFileByPath(path);
+        if (file) await app.vault.delete(file);
+      }
+    }, Object.keys(files));
+  }
+}
+
+/**
+ * Scrolls the split view's source to the top of a line, from 1, as the
+ * reader's wheel does, and waits until Chromium reports it. Returns what the
+ * frame is to show, which is empty while the viewer prepares the page.
+ */
+async function wheelSourceTo(line: number): Promise<string> {
+  return browser.execute(
+    async (active, line) => {
+      const view = document.querySelector(active)!;
+      const source = view.querySelector<HTMLElement>(".html-page-viewer__source")!;
+      const element = source.querySelectorAll<HTMLElement>(".html-page-viewer__source-line")[
+        line - 1
+      ];
+      const reported = new Promise((resolve) =>
+        source.addEventListener("scroll", resolve, { once: true }),
+      );
+      source.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 200 }));
+      source.scrollTop = element.offsetTop;
+      await reported;
+      return view.querySelector("iframe")!.srcdoc;
+    },
+    ACTIVE,
+    line,
+  );
+}
+
 describe("The split view in Obsidian", function () {
   afterEach(async function () {
     await browser.execute((active) => {
@@ -239,68 +315,51 @@ describe("The split view in Obsidian", function () {
   });
 
   it("shows the page where the reader scrolled the source before it first showed (#215)", async function () {
-    // Paragraph N is on line 1 + N. Reading the stylesheet waits for the test.
-    const paragraphs = Array.from({ length: 200 }, (_, index) => `<p>Paragraph ${index + 1} </p>`);
-    const files = {
-      "Held page.html": ['<link rel="stylesheet" href="Held page.css">', ...paragraphs].join("\n"),
-      "Held page.css": "p { color: green }",
-    };
-    await browser.executeObsidian(async ({ app }, files) => {
-      for (const [path, text] of Object.entries(files)) await app.vault.create(path, text);
-      const vault = app.vault as unknown as {
-        cachedRead(file: { path: string }): Promise<string>;
-      };
-      const own = Object.hasOwn(vault, "cachedRead");
-      const read = vault.cachedRead;
-      const held = new Promise<void>((resolve) => {
-        Object.assign(window, { e2eRelease: resolve });
-      });
-      vault.cachedRead = async (file) => {
-        if (file.path === "Held page.css") await held;
-        return read.call(vault, file);
-      };
-      Object.assign(window, {
-        e2eRestore: () => {
-          if (own) vault.cachedRead = read;
-          else delete (vault as { cachedRead?: unknown }).cachedRead;
-        },
-      });
-    }, files);
-    const release = () =>
-      browser.execute(() => (window as unknown as { e2eRelease(): void }).e2eRelease());
-    try {
+    await withHeldPage(async (release) => {
       await openInActiveTab(PAGE);
       await clickToolbarButton("Split");
       await waitForPage();
-      await openInActiveTab("Held page.html");
-      const scrolled = await browser.execute(async (active) => {
-        const view = document.querySelector(active)!;
-        const source = view.querySelector<HTMLElement>(".html-page-viewer__source")!;
-        const line = source.querySelectorAll<HTMLElement>(".html-page-viewer__source-line")[100];
-        const reported = new Promise((resolve) =>
-          source.addEventListener("scroll", resolve, { once: true }),
-        );
-        source.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 200 }));
-        source.scrollTop = line.offsetTop;
-        await reported;
-        return { srcdoc: view.querySelector("iframe")!.srcdoc };
-      }, ACTIVE);
-      expect(scrolled).toEqual({ srcdoc: "" });
+      await openInActiveTab(HELD_PAGE);
+      expect(await wheelSourceTo(101)).toBe("");
       await release();
       await waitForPage();
       expectNear(await settledNear(topParagraph, 100), 100);
       expectNear(await topLine(), 101);
-    } finally {
-      await release();
-      await browser.execute(() => (window as unknown as { e2eRestore(): void }).e2eRestore());
-      await browser.executeObsidian(async ({ app }, paths) => {
-        for (const path of paths) {
-          const file = app.vault.getAbstractFileByPath(path);
-          if (file) await app.vault.delete(file);
-        }
-      }, Object.keys(files));
-    }
+    });
   });
+
+  // The find bar keeps its search when another file opens, and scrolls the
+  // source to the match before the page first shows.
+  for (const reader of [false, true]) {
+    const where = reader
+      ? "the reader scrolled the source after the find bar"
+      : "the find bar took the source";
+    it(`shows the page where ${where}, before it first showed (#257)`, async function () {
+      await withHeldPage(async (release) => {
+        await openInActiveTab(PAGE);
+        await clickToolbarButton("Split");
+        await waitForPage();
+        await browser.$(`${ACTIVE} button[aria-label="Find in page"]`).click();
+        try {
+          await browser.$(`${ACTIVE} .html-page-viewer__find input`).setValue("Paragraph 60 ");
+          await browser.keys("Enter");
+          await openInActiveTab(HELD_PAGE);
+          // The match is in the middle of the source, which shows about forty lines.
+          const found = await topLine();
+          expect(found).toBeGreaterThan(20);
+          expect(found).toBeLessThan(61);
+          if (reader) expect(await wheelSourceTo(101)).toBe("");
+          const line = reader ? 101 : found;
+          await release();
+          await waitForPage();
+          expectNear(await settledNear(topParagraph, line - 1), line - 1);
+          expectNear(await topLine(), line);
+        } finally {
+          await browser.$(`${ACTIVE} button[aria-label="Close find"]`).click();
+        }
+      });
+    });
+  }
 
   it("keeps in step with a page whose article is in a shadow root (#124)", async function () {
     // In the shadow root, after a tall figure, paragraph N is on line 9 + N.

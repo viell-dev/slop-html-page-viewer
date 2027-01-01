@@ -521,6 +521,9 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     // What shows the match, the page in the rendered view and the source
     // otherwise, keeps where the find bar put it as its place (#167, #178).
     (this.mode === "rendered" ? this.pageScrolling : this.sourceScrolling)?.placed();
+    // The split view's page follows its source there, also where the frame
+    // shows the page only later (#257).
+    if (this.mode === "split") this.readerWatch?.scrolledForReader();
   }
 
   /** The source view's text and window, or the page's. */
@@ -755,7 +758,9 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     // source or the find bar, also counts as their own scrolling, also before
     // the frame had this document. After a move, the find bar shows its
     // matches again without scrolling to the current one, which would take
-    // the page, or the split view's source, away from its place (#157).
+    // the page, or the split view's source, away from its place (#157). Nor
+    // does it in the split view before: the source has shown the match since
+    // the search, and the reader can have scrolled it from there (#257).
     const parsed = (): void => {
       this.restyle(doc);
       const reader = this.stopReaderWatch();
@@ -765,7 +770,7 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       // scroll only after the frame of their input.
       if (reader?.scrolled) this.sourceScrolling?.release();
       else if (frame.dropped) this.sourceScrolling?.back();
-      this.findBar.run(!frame.dropped);
+      this.findBar.run(!frame.dropped && this.mode === "rendered");
       const shownIn = this.contentEl.ownerDocument.defaultView;
       const newWindow = frame.shownIn !== null && frame.shownIn !== shownIn;
       frame.shownIn = shownIn;

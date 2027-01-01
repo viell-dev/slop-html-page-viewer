@@ -971,7 +971,6 @@ describe("the split view", () => {
     const input = view.contentEl.querySelector<HTMLInputElement>(".html-page-viewer__find input");
     assert.ok(input);
     input.value = "<p";
-    input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     // jsdom does not scroll; the view brings a match into view with this.
     const revealed: string[] = [];
     Object.defineProperty(window.HTMLElement.prototype, "scrollIntoView", {
@@ -981,11 +980,13 @@ describe("the split view", () => {
       },
     });
     try {
-      await loadFrame(view);
-      assert.equal(revealed.length, 1, "the first page's document shows the match");
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      assert.equal(revealed.length, 1, "the search shows the match");
       revealed.length = 0;
+      await loadFrame(view);
+      assert.deepEqual(revealed, [], "the source stays where it is once the page shows (#257)");
       await moveFrame(view);
-      assert.deepEqual(revealed, [], "after the move, the source stays where it is");
+      assert.deepEqual(revealed, [], "after the move too");
       assert.equal(
         view.contentEl.querySelector(".html-page-viewer__find-count")?.textContent,
         "1 of 2",
@@ -2234,6 +2235,62 @@ describe("the split view's side that led last, after a move (#195)", () => {
         assert.deepEqual(source.scrolledTo, [], "the source stays where it was scrolled");
       } finally {
         view.contentEl.remove();
+        delete (window as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+      }
+    }
+  });
+
+  // The find bar keeps its search when another file opens in the tab, and
+  // scrolls the source to a match before the page first shows.
+  it("follows the find bar's scroll of the source from before the page first shows, or the reader's after it (#257)", async () => {
+    for (const reader of [false, true]) {
+      const frames = animationFrames(window);
+      const harness = await Harness.load();
+      const view = harness.newView();
+      document.body.append(view.contentEl);
+      let source: ReturnType<typeof laidOutSource> | null = null;
+      // The match is on line 22, which a search scrolls to, as it does not in jsdom.
+      Object.defineProperty(window.HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        value: () => {
+          source ??= laidOutSource(view);
+          source.readerScrolls(430);
+        },
+      });
+      try {
+        harness.open(view, "First.html", "<p>First</p>");
+        button(view, "Split").click();
+        button(view, "Find in page").click();
+        const input = view.contentEl.querySelector<HTMLInputElement>(
+          ".html-page-viewer__find input",
+        )!;
+        input.value = ".rule-19 ";
+        input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        assert.equal(source, null, "no match in the first file");
+        harness.open(view, "Long head.html", LONG_HEAD);
+        assert.ok(source, "the search runs again in the next one");
+        const shown: ReturnType<typeof laidOutSource> = source;
+        await settle();
+        if (reader) {
+          view.contentEl
+            .querySelector(".html-page-viewer__source")!
+            .dispatchEvent(new window.WheelEvent("wheel", { bubbles: true, deltaY: 200 }));
+          // To line 50, the page's sixth paragraph.
+          shown.readerScrolls(990);
+        }
+        const page = pageLayout();
+        page.top = 8;
+        await loadFrame(view, laidOutPage(page));
+        frames.run();
+        assert.deepEqual(page.scrolledTo, reader ? [508] : [4]);
+        assert.deepEqual(shown.scrolledTo, [], "the source stays where it was scrolled");
+        assert.equal(
+          view.contentEl.querySelector<HTMLElement>(".html-page-viewer__source")!.scrollTop,
+          reader ? 990 : 430,
+        );
+      } finally {
+        view.contentEl.remove();
+        delete (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
         delete (window as { requestAnimationFrame?: unknown }).requestAnimationFrame;
       }
     }
