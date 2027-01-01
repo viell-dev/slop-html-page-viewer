@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sandboxValue } from "../src/view";
 import {
   button,
   frame,
@@ -57,14 +56,16 @@ describe("rendered view", () => {
     const policy =
       page.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") ??
       "";
-    assert.match(policy, /img-src app:\/\/test-vault\/ https: http: data: blob:/);
+    assert.match(policy, /^default-src app:\/\/test-vault\/ data:;/);
     assert.equal(
       page.head.firstElementChild?.tagName,
       "META",
       "the policy comes before anything it governs",
     );
   });
-  it("starts with scripts off", async () => {
+
+  it("sandboxes every page, without scripts, forms, popups, or navigation, and says so", async () => {
+    // Scripts must never come together with Obsidian's origin.
     const harness = await Harness.load();
     const view = harness.newView();
     harness.open(view, "page.html", PAGE);
@@ -72,27 +73,11 @@ describe("rendered view", () => {
     const iframe = frame(view);
     assert.ok(iframe);
     assert.deepEqual(sandboxTokens(iframe), ["allow-same-origin"]);
-    assert.equal(securityPill(view), "Scripts OFF");
-    assert.equal(button(view, "Scripts OFF").getAttribute("aria-pressed"), "false");
-  });
-
-  it("grants only allow-scripts when scripts are turned on, and revokes it when turned off", async () => {
-    const harness = await Harness.load();
-    const view = harness.newView();
-    harness.open(view, "page.html", PAGE);
-
-    button(view, "Scripts OFF").click();
-    let iframe = frame(view);
-    assert.ok(iframe);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-scripts"]);
-    assert.equal(securityPill(view), "Scripts ON");
-    assert.equal(button(view, "Scripts ON").getAttribute("aria-pressed"), "true");
-
-    button(view, "Scripts ON").click();
-    iframe = frame(view);
-    assert.ok(iframe);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-same-origin"]);
-    assert.equal(securityPill(view), "Scripts OFF");
+    assert.equal(securityPill(view), "Sandboxed");
+    assert.match(
+      view.contentEl.querySelector(".html-page-viewer__security")?.textContent ?? "",
+      /Scripts, .* are blocked\. The page can show files from this vault, and nothing from the web\.$/,
+    );
   });
 
   it("gives each frame its sandbox before the frame joins the document (#83)", async () => {
@@ -109,8 +94,8 @@ describe("rendered view", () => {
       attributeFilter: ["sandbox"],
     });
     harness.open(view, "page.html", PAGE);
-    button(view, "Scripts OFF").click();
-    button(view, "Scripts ON").click();
+    button(view, "Source").click();
+    button(view, "Split").click();
     await settle();
     records.push(...observer.takeRecords());
     observer.disconnect();
@@ -128,8 +113,8 @@ describe("rendered view", () => {
     );
     assert.deepEqual(
       [...added].map((frame) => frame.getAttribute("sandbox")),
-      [sandboxValue(false), sandboxValue(true), sandboxValue(false)],
-      "a frame for the page, with scripts on, and with them off",
+      ["allow-same-origin", "allow-same-origin"],
+      "a frame for the rendered view, and one for the split view",
     );
     assert.deepEqual(
       records.filter((record) => record.type === "attributes").map((record) => record.target),
@@ -138,7 +123,7 @@ describe("rendered view", () => {
     );
   });
 
-  it("opens the copy's shadow roots and makes it inert until watched only with scripts off", async () => {
+  it("opens the copy's shadow roots and makes it inert until watched", async () => {
     const harness = await Harness.load();
     const view = harness.newView();
     harness.open(
@@ -147,115 +132,10 @@ describe("rendered view", () => {
       `<div><template shadowrootmode="closed"><a href="other.html">Other</a></template></div>`,
     );
     await settle();
-    const copy = (): Document => {
-      const iframe = frame(view);
-      assert.ok(iframe);
-      return new DOMParser().parseFromString(iframe.srcdoc, "text/html");
-    };
-    const state = (page: Document) => ({
-      mode: page.querySelector("template")?.getAttribute("shadowrootmode"),
-      inert: page.documentElement.hasAttribute("inert"),
-    });
-    // With scripts off, the view follows the page's links and makes it act.
-    assert.deepEqual(state(copy()), { mode: "open", inert: true });
-
-    // With scripts on, the view cannot reach the page, whose own scripts may
-    // depend on the declared mode.
-    button(view, "Scripts OFF").click();
-    await settle();
-    assert.deepEqual(state(copy()), { mode: "closed", inert: false });
-
-    button(view, "Scripts ON").click();
-    await settle();
-    assert.deepEqual(state(copy()), { mode: "open", inert: true });
-  });
-
-  it("keeps a <noscript>'s content as text only with scripts on (#148)", async () => {
-    const harness = await Harness.load();
-    const view = harness.newView();
-    harness.open(
-      view,
-      "page.html",
-      `<p>Text</p><noscript><a href="other.html">Other</a></noscript>`,
-    );
-    await settle();
-    const content = () => /<noscript>(.*)<\/noscript>/.exec(frame(view)?.srcdoc ?? "")?.[1];
-    assert.equal(content(), `<a href="other.html" title="other.html">Other</a>`);
-    button(view, "Scripts OFF").click();
-    await settle();
-    assert.equal(content(), `<a href="other.html">Other</a>`);
-  });
-
-  it("never grants scripts together with same-origin access, nor forms, popups, or navigation", () => {
-    for (const scriptsEnabled of [false, true]) {
-      const tokens = sandboxValue(scriptsEnabled).split(/\s+/).filter(Boolean);
-      const label = `sandbox with scripts ${scriptsEnabled ? "on" : "off"}`;
-      assert.deepEqual(tokens, scriptsEnabled ? ["allow-scripts"] : ["allow-same-origin"], label);
-      assert.ok(!(tokens.includes("allow-scripts") && tokens.includes("allow-same-origin")), label);
-    }
-  });
-  it("keeps scripts per view: a new tab starts with them off", async () => {
-    const harness = await Harness.load();
-    const first = harness.newView();
-    harness.open(first, "first.html", PAGE);
-    button(first, "Scripts OFF").click();
-
-    const second = harness.newView();
-    harness.open(second, "second.html", PAGE);
-    const iframe = frame(second);
-    assert.ok(iframe);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-same-origin"]);
-  });
-
-  it("turns scripts off when another file opens in the same view", async () => {
-    const harness = await Harness.load();
-    const view = harness.newView();
-    harness.open(view, "trusted.html", PAGE);
-    button(view, "Scripts OFF").click();
-
-    harness.open(view, "other.html", PAGE);
-    const iframe = frame(view);
-    assert.ok(iframe);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-same-origin"]);
-    assert.equal(securityPill(view), "Scripts OFF");
-  });
-
-  it("turns scripts off when the view is cleared", async () => {
-    const harness = await Harness.load();
-    const view = harness.newView();
-    const file = harness.open(view, "trusted.html", PAGE);
-    button(view, "Scripts OFF").click();
-
-    view.clear();
-    // Obsidian reloads the file when it changes on disk.
-    harness.app.vault.trigger("modify", file);
-    await settle();
-    const iframe = frame(view);
-    assert.ok(iframe);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-same-origin"]);
-  });
-
-  it("keeps scripts on while the same file is reloaded", async () => {
-    const harness = await Harness.load();
-    const view = harness.newView();
-    const file = harness.open(view, "page.html", PAGE);
-    button(view, "Scripts OFF").click();
-    const before = frame(view);
-
-    harness.app.files.set("page.html", "<p>Changed on disk</p>");
-    harness.app.vault.trigger("modify", file);
-    await settle();
-    let iframe = frame(view);
-    assert.ok(iframe);
-    assert.notEqual(iframe, before);
-    assert.match(iframe.srcdoc, /Changed on disk/);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-scripts"]);
-
-    button(view, "Refresh preview").click();
-    await settle();
-    iframe = frame(view);
-    assert.ok(iframe);
-    assert.deepEqual(sandboxTokens(iframe), ["allow-scripts"]);
+    const page = new DOMParser().parseFromString(frame(view)?.srcdoc ?? "", "text/html");
+    // The view follows the page's links, also those in shadow roots, and then makes it act.
+    assert.equal(page.querySelector("template")?.getAttribute("shadowrootmode"), "open");
+    assert.equal(page.documentElement.hasAttribute("inert"), true);
   });
 
   it("keeps the view mode when another file opens in the same view", async () => {
@@ -275,14 +155,12 @@ describe("rendered view", () => {
     harness.open(before, "first.html", PAGE);
     button(before, "Theme ON").click();
     button(before, "Source").click();
-    button(before, "Scripts OFF").click();
 
     // A note replaced the view; this view is the tab's next HTML file.
     const after = harness.newView(before.leaf);
     harness.open(after, "second.html", PAGE);
     assert.ok(after.contentEl.querySelector(".html-page-viewer__source"));
     assert.equal(button(after, "Theme OFF").getAttribute("aria-pressed"), "false");
-    assert.equal(securityPill(after), "Scripts OFF");
   });
 
   it("starts a new tab rendered, with the theme on", async () => {
@@ -362,30 +240,6 @@ describe("rendered view", () => {
   });
 });
 
-describe("text tracks with scripts off (#196)", () => {
-  it("are not copied into the page, whose CSS could read a copy, only with scripts on", async () => {
-    // With scripts off, no script runs, but CSS does: an attribute selector
-    // could test a copied data: URL piece by piece and signal it to the web.
-    const harness = await Harness.load({ copyLocalFiles: true });
-    harness.app.files.set("Saved/subs.vtt", "WEBVTT");
-    const view = harness.newView();
-    harness.open(view, "Saved/Clip.html", `<video><track default src="subs.vtt"></video>`);
-    await settle();
-    const shown = () => new DOMParser().parseFromString(frame(view)!.srcdoc, "text/html");
-    assert.equal(shown().querySelector("track")?.getAttribute("src"), "subs.vtt");
-    assert.deepEqual(harness.app.binaryReads, []);
-
-    button(view, "Scripts OFF").click();
-    await settle();
-    assert.deepEqual(sandboxTokens(frame(view)!), ["allow-scripts"]);
-    assert.equal(
-      shown().querySelector("track")?.getAttribute("src"),
-      `data:text/vtt;base64,${btoa("WEBVTT")}`,
-    );
-    assert.deepEqual(harness.app.binaryReads, ["Saved/subs.vtt"]);
-  });
-});
-
 describe("pages that cannot be prepared", () => {
   function policy(iframe: HTMLIFrameElement): string | null {
     const page = new DOMParser().parseFromString(iframe.srcdoc, "text/html");
@@ -410,7 +264,7 @@ describe("pages that cannot be prepared", () => {
 
     const iframe = frame(view);
     assert.ok(iframe);
-    assert.match(policy(iframe) ?? "", /img-src app:\/\/test-vault\/ /);
+    assert.match(policy(iframe) ?? "", /default-src app:\/\/test-vault\/ /);
   });
 
   it("leaves out a linked stylesheet that cannot be read, and shows the page with the vault policy", async () => {
@@ -423,7 +277,7 @@ describe("pages that cannot be prepared", () => {
 
     const iframe = frame(view);
     assert.ok(iframe);
-    assert.match(policy(iframe) ?? "", /img-src app:\/\/test-vault\/ /);
+    assert.match(policy(iframe) ?? "", /default-src app:\/\/test-vault\/ /);
     assert.doesNotMatch(iframe.srcdoc, /color: green/);
   });
 
@@ -462,7 +316,7 @@ describe("pages that cannot be prepared", () => {
     await settle();
     const iframe = frame(view);
     assert.ok(iframe, "the page shows once it can be prepared");
-    assert.match(policy(iframe) ?? "", /img-src app:\/\/test-vault\/ /);
+    assert.match(policy(iframe) ?? "", /default-src app:\/\/test-vault\/ /);
     assert.equal(message(view), null);
   });
 
@@ -478,23 +332,6 @@ describe("pages that cannot be prepared", () => {
 
     assert.equal(message(view), "Unable to prepare this page, so it is not shown: <img id=probe>");
     assert.equal(view.contentEl.querySelector("#probe"), null);
-  });
-
-  it("shows an error instead of a page with scripts on that copies local files", async (t) => {
-    t.mock.method(console, "error", () => undefined);
-    const harness = await Harness.load({ scriptsOn: true, copyLocalFiles: true });
-    const view = harness.newView();
-    harness.app.metadataCache.getFirstLinkpathDest = () => {
-      throw new Error("synthetic failure");
-    };
-    harness.open(view, "page.html", `<p>x</p><img src="missing.png">`);
-    await settle();
-
-    assert.equal(frame(view), null, "the page is not shown without its protections");
-    assert.equal(
-      message(view),
-      "Unable to prepare this page, so it is not shown: synthetic failure",
-    );
   });
 
   it("leaves the next page alone when an earlier page's preparation fails late", async (t) => {

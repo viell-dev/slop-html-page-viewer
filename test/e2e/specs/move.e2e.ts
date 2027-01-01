@@ -4,6 +4,7 @@ import { browser, expect } from "@wdio/globals";
 import {
   ACTIVE,
   clickToolbarButton,
+  loadFromServer,
   moveActiveTab,
   openInActiveTab,
   waitForPage,
@@ -13,10 +14,6 @@ import {
 const PARAGRAPHS = "Saved/Long paragraphs.html";
 /** The same paragraphs, followed by an image that arrives only when the test says. */
 const HELD = "Saved/Held image.html";
-
-/** The sources that the view keeps at their line by a watch of their own (#189, #204). */
-const SOURCES = ["Source view", "split view's source with scripts on"] as const;
-const ISSUE = { [SOURCES[0]]: "#189", [SOURCES[1]]: "#204" } as const;
 
 /**
  * Long paragraphs numbered from `first`, with the ids `${prefix}${number}`,
@@ -52,10 +49,10 @@ async function writePage(path: string, title: string, head: string, body: string
 
 /**
  * A server whose image never arrives until `release`, which refuses it then
- * and afterwards: a page that shows it has its text long before it loads, as
- * a saved page whose images are on a host that no longer answers has.
+ * and afterwards: a page that shows it ({@link loadFromServer}) has its text
+ * long before it loads.
  */
-async function heldImage(): Promise<{ url: string; release(): void; close(): void }> {
+async function heldImage(): Promise<{ url: string; release(): void; close(): Promise<void> }> {
   const held: http.ServerResponse[] = [];
   let released = false;
   const refuse = (response: http.ServerResponse): void => {
@@ -67,14 +64,16 @@ async function heldImage(): Promise<{ url: string; release(): void; close(): voi
     else held.push(response);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await loadFromServer(origin);
   return {
-    url: `http://127.0.0.1:${port}/held.png`,
+    url: `${origin}/held.png`,
     release: () => {
       released = true;
       for (const response of held.splice(0)) refuse(response);
     },
-    close: () => {
+    close: async () => {
+      await loadFromServer(null);
       server.closeAllConnections();
       server.close();
     },
@@ -488,7 +487,7 @@ async function scrollBeforeLoad(
     await nextFrames();
     return { scrolled, loaded: (await pageState(true))! };
   } finally {
-    image.close();
+    await image.close();
   }
 }
 
@@ -1670,28 +1669,21 @@ describe("A tab moved to another tab group or window in Obsidian", function () {
   // other lines where they wrap otherwise in the new pane: in the Source view,
   // line 19 in place of line 37 in a narrower tab group, and line 58 in a wider
   // one, on both versions, with the view as main at eb926d3 has it.
-  for (const view of SOURCES) {
-    for (const into of ["narrower", "wider"] as const) {
-      it(`keeps the line of the ${view} in a ${into} tab group, where its lines wrap otherwise (${ISSUE[view]})`, async function () {
-        await openParagraphsSource(view);
-        // In so narrow a pane, the split view's source is above the page, and
-        // as wide as the pane.
-        const narrow = view === "Source view" ? 400 : 250;
-        await prepareTabGroups(into === "narrower" ? { other: narrow } : { own: narrow });
-        await scrollViewSourceToLine(37);
-        await browser.pause(300);
-        const before = (await sourceLine())!;
-        expect(before.line).toBe(37);
+  for (const into of ["narrower", "wider"] as const) {
+    it(`keeps the Source view's line in a ${into} tab group, where its lines wrap otherwise (#189)`, async function () {
+      await openParagraphsSource();
+      await prepareTabGroups(into === "narrower" ? { other: 400 } : { own: 400 });
+      await scrollViewSourceToLine(37);
+      await browser.pause(300);
+      const before = (await sourceLine())!;
+      expect(before.line).toBe(37);
 
-        await moveToOtherGroup();
-        const after = await expectSourceAtLine(37);
-        // The premise: line 37 is elsewhere in the source's new width.
-        expect(Math.abs(after.width - before.width)).toBeGreaterThan(
-          view === "Source view" ? 200 : 100,
-        );
-        expect(Math.abs(after.top - before.top)).toBeGreaterThan(200);
-      });
-    }
+      await moveToOtherGroup();
+      const after = await expectSourceAtLine(37);
+      // The premise: line 37 is elsewhere in the source's new width.
+      expect(Math.abs(after.width - before.width)).toBeGreaterThan(200);
+      expect(Math.abs(after.top - before.top)).toBeGreaterThan(200);
+    });
   }
 
   // On Obsidian 1.5.3, the new window's app.css can arrive after the view has
@@ -1700,17 +1692,15 @@ describe("A tab moved to another tab group or window in Obsidian", function () {
   // every run. On 1.15.1 the lines have their height without app.css. With
   // the view as main at eb926d3 has it, the source never showed line 37
   // while app.css was held back, on both versions.
-  for (const view of SOURCES) {
-    it(`keeps the line of the ${view} in a new window once Obsidian's styles arrive there (${ISSUE[view]})`, async function () {
-      await openParagraphsSource(view);
-      await scrollViewSourceToLine(37);
-      await browser.pause(300);
+  it("keeps the Source view's line in a new window once Obsidian's styles arrive there (#189)", async function () {
+    await openParagraphsSource();
+    await scrollViewSourceToLine(37);
+    await browser.pause(300);
 
-      const held = await moveToWindowHoldingStyles(37, true);
-      expect(held).toMatchObject({ held: true, released: true, followed: true });
-      expect((await expectSourceAtLine(37)).inWindow).toBe(true);
-    });
-  }
+    const held = await moveToWindowHoldingStyles(37, true);
+    expect(held).toMatchObject({ held: true, released: true, followed: true });
+    expect((await expectSourceAtLine(37)).inWindow).toBe(true);
+  });
 
   // With the view as main at eb926d3 has it, the source showed line 49 in
   // the new window on Obsidian 1.5.3.
@@ -1787,7 +1777,7 @@ describe("A tab moved to another tab group or window in Obsidian", function () {
       await expectSourceAtLine(150);
       expect(Math.abs((await pageState(true))!.scrollY - before.scrollY)).toBeLessThanOrEqual(1);
     } finally {
-      image.close();
+      await image.close();
     }
   });
 
@@ -2266,17 +2256,11 @@ async function scrollViewSourceToLine(number: number): Promise<void> {
   );
 }
 
-/** Opens the paragraphs page in the active tab so that it shows that source. */
-async function openParagraphsSource(view: (typeof SOURCES)[number]): Promise<void> {
+/** Opens the paragraphs page in the active tab, in the **Source** view. */
+async function openParagraphsSource(): Promise<void> {
   await writeParagraphsPage();
   await openInActiveTab(PARAGRAPHS);
-  if (view === "Source view") {
-    await clickToolbarButton("Source");
-    return;
-  }
-  await clickToolbarButton("Split");
-  await clickToolbarButton("Scripts OFF");
-  await waitForPage();
+  await clickToolbarButton("Source");
 }
 
 /**
@@ -2910,24 +2894,19 @@ describe("A tab shown again after Obsidian hid it", function () {
   });
 
   // Chromium lays the source out again as far down as it was, which showed
-  // line 19 in place of line 37 on both versions in the Source view, with the
-  // view as main at eb926d3 has it, and line 27 in the split view with scripts
-  // on, as at 2c0e76a.
-  for (const view of SOURCES) {
-    it(`keeps the line of the ${view}, where its view narrowed while the tab was hidden (${ISSUE[view]})`, async function () {
-      await openParagraphsSource(view);
-      await scrollViewSourceToLine(37);
-      await browser.pause(300);
-      const before = (await sourceLine())!;
-      expect(before.line).toBe(37);
+  // line 19 in place of line 37 on both versions, with the view as main at
+  // eb926d3 has it.
+  it("keeps the Source view's line, where its view narrowed while the tab was hidden (#189)", async function () {
+    await openParagraphsSource();
+    await scrollViewSourceToLine(37);
+    await browser.pause(300);
+    const before = (await sourceLine())!;
+    expect(before.line).toBe(37);
 
-      // Wide enough that the split view's sides stay side by side.
-      const [width, narrower] = view === "Source view" ? [500, 300] : [900, 100];
-      await showTabAgain({ width });
-      const after = await expectSourceAtLine(37);
-      expect(after.width).toBeLessThan(before.width - narrower);
-    });
-  }
+    await showTabAgain({ width: 500 });
+    const after = await expectSourceAtLine(37);
+    expect(after.width).toBeLessThan(before.width - 300);
+  });
 
   // A source's line is measured at each scroll that it reports: the tab hides
   // two frames after the scroll, within the 100 ms in which #190 lets a
@@ -2947,16 +2926,14 @@ describe("A tab shown again after Obsidian hid it", function () {
 
   // With the view as main at eb926d3 has it, the source showed line 24 in
   // the new window on Obsidian 1.15.1, and line 49 on 1.5.3.
-  for (const view of SOURCES) {
-    it(`keeps the line of the ${view} after its hidden tab moved to a new window by its tab header's menu (${ISSUE[view]})`, async function () {
-      await openParagraphsSource(view);
-      await scrollViewSourceToLine(37);
-      await browser.pause(300);
+  it("keeps the Source view's line after its hidden tab moved to a new window by its tab header's menu (#189)", async function () {
+    await openParagraphsSource();
+    await scrollViewSourceToLine(37);
+    await browser.pause(300);
 
-      await moveHiddenTabByMenu();
-      expect((await expectSourceAtLine(37)).inWindow).toBe(true);
-    });
-  }
+    await moveHiddenTabByMenu();
+    expect((await expectSourceAtLine(37)).inWindow).toBe(true);
+  });
 
   // With the view as main at eb926d3 has it, the placed page led, and the
   // source showed line 194 on Obsidian 1.15.1 and 174 on 1.5.3.

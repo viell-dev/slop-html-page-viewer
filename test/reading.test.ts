@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import "./support/dom";
 import { READING_STYLE_ID, readingStylesheet, readTheme } from "../src/reading";
-import { button, frame, Harness, settle } from "./support/harness";
+import { button, frame, Harness, loadFrame, settle } from "./support/harness";
 
 /** Obsidian's document, with a theme set on its body as Obsidian sets it. */
 function themedDocument(dark: boolean, variables: Record<string, string>): Document {
@@ -115,22 +115,22 @@ describe("theme in the view", () => {
     assert.equal(toggle.getAttribute("title"), "This page has styles of its own");
   });
 
-  it("prepares the page again on a theme change while scripts are on", async () => {
+  /** The reading style that the frame's page has now, which the view changes in place. */
+  const shownStyle = (page: Document) => page.getElementById(READING_STYLE_ID)?.textContent ?? "";
+
+  it("follows a theme change in the page, without showing it again", async () => {
     themedDocument(false, {});
     const harness = await Harness.load();
     const view = harness.newView();
     harness.open(view, "plain.html", PLAIN);
-    button(view, "Scripts OFF").click();
-    await settle();
+    const page = await loadFrame(view);
     const before = frame(view);
 
     themedDocument(true, { "--background-primary": "#101010" });
     harness.app.workspace.trigger("css-change");
     await settle();
-    const after = frame(view);
-    assert.ok(after);
-    assert.notEqual(after, before);
-    assert.match(readingStyle(after.srcdoc) ?? "", /background: #101010;/);
+    assert.equal(frame(view), before);
+    assert.match(shownStyle(page), /background: #101010;/);
   });
 
   it("follows a theme change made while the page is being prepared (#140)", async () => {
@@ -138,15 +138,10 @@ describe("theme in the view", () => {
     const harness = await Harness.load();
     const view = harness.newView();
     harness.open(view, "plain.html", PLAIN);
-    await settle();
-
-    // With scripts on, which prepares the copy again, the theme changes before
-    // the copy is ready.
-    button(view, "Scripts OFF").click();
+    assert.equal(frame(view)?.srcdoc, "", "the copy is not ready yet");
     themedDocument(true, { "--background-primary": "#101010" });
     harness.app.workspace.trigger("css-change");
-    await settle();
-    assert.match(readingStyle(frame(view)?.srcdoc ?? "") ?? "", /background: #101010;/);
+    assert.match(shownStyle(await loadFrame(view)), /background: #101010;/);
   });
 
   it("leaves the page alone when the theme event changes nothing it shows", async () => {
@@ -154,23 +149,22 @@ describe("theme in the view", () => {
     const harness = await Harness.load();
     const plain = harness.newView();
     harness.open(plain, "plain.html", PLAIN);
-    button(plain, "Scripts OFF").click();
     const styled = harness.newView();
     harness.open(styled, "styled.html", STYLED);
-    button(styled, "Scripts OFF").click();
-    await settle();
-    const plainFrame = frame(plain);
-    const styledFrame = frame(styled);
+    const plainPage = await loadFrame(plain);
+    const styledPage = await loadFrame(styled);
+    const style = plainPage.getElementById(READING_STYLE_ID)?.firstChild;
+    assert.ok(style);
 
     // The same theme again leaves the plain page alone, and a page with styles
     // of its own does not follow the theme at all.
     harness.app.workspace.trigger("css-change");
     await settle();
-    assert.equal(frame(plain), plainFrame);
+    assert.equal(plainPage.getElementById(READING_STYLE_ID)?.firstChild, style);
     themedDocument(true, {});
     harness.app.workspace.trigger("css-change");
     await settle();
-    assert.equal(frame(styled), styledFrame);
+    assert.equal(styledPage.getElementById(READING_STYLE_ID), null);
   });
 
   it("follows Obsidian's Readable line length setting", async () => {
@@ -178,40 +172,29 @@ describe("theme in the view", () => {
     harness.app.config.set("readableLineLength", false);
     const view = harness.newView();
     harness.open(view, "plain.html", PLAIN);
-    await settle();
-    assert.match(readingStyle(frame(view)?.srcdoc ?? "") ?? "", /max-width: none;/);
+    const page = await loadFrame(view);
+    assert.match(shownStyle(page), /max-width: none;/);
 
-    // With scripts on, the view cannot reach the page, so it prepares it again.
-    button(view, "Scripts OFF").click();
-    await settle();
-    const before = frame(view);
     harness.app.config.set("readableLineLength", true);
     harness.app.vault.trigger("config-changed", "readableLineLength");
     await settle();
-    const after = frame(view);
-    assert.notEqual(after, before);
-    assert.match(readingStyle(after?.srcdoc ?? "") ?? "", /max-width: calc\(/);
+    assert.match(shownStyle(page), /max-width: calc\(/);
   });
 
   it("reacts to a settings change that names no setting, as in Obsidian 1.5, and to no other", async () => {
     const harness = await Harness.load();
     const view = harness.newView();
     harness.open(view, "plain.html", PLAIN);
-    button(view, "Scripts OFF").click();
-    await settle();
-    const first = frame(view);
-
-    harness.app.vault.trigger("config-changed", "spellcheck");
-    await settle();
-    assert.equal(frame(view), first);
-    harness.app.vault.trigger("config-changed");
-    await settle();
-    assert.equal(frame(view), first);
+    const page = await loadFrame(view);
+    const first = shownStyle(page);
 
     harness.app.config.set("readableLineLength", false);
+    harness.app.vault.trigger("config-changed", "spellcheck");
+    await settle();
+    assert.equal(shownStyle(page), first);
     harness.app.vault.trigger("config-changed");
     await settle();
-    assert.notEqual(frame(view), first);
-    assert.match(readingStyle(frame(view)?.srcdoc ?? "") ?? "", /max-width: none;/);
+    assert.notEqual(shownStyle(page), first);
+    assert.match(shownStyle(page), /max-width: none;/);
   });
 });

@@ -10,6 +10,7 @@ import {
   openInActiveTab,
   saveScreenshot,
   VIEW_TYPE,
+  waitForPage,
 } from "../support/viewer.ts";
 
 describe("The viewer in Obsidian", function () {
@@ -24,18 +25,23 @@ describe("The viewer in Obsidian", function () {
     await saveScreenshot("example-article");
   });
 
-  it("grants only allow-scripts, without same-origin access, when scripts are turned on", async function () {
-    await openInActiveTab("Interactive.html");
-    await clickToolbarButton("Scripts OFF");
-    expect(await frameSandbox()).toBe("allow-scripts");
-    await clickToolbarButton("Scripts ON");
+  it("runs none of a page's scripts", async function () {
+    await openInActiveTab("Mirror/script.html");
+    await waitForPage();
     expect(await frameSandbox()).toBe("allow-same-origin");
+    // The page's script would add a square after its heading.
+    const added = await browser.execute(
+      (selector) =>
+        document
+          .querySelector<HTMLIFrameElement>(selector)!
+          .contentDocument!.querySelectorAll("h1 ~ div").length,
+      `${ACTIVE} iframe.html-page-viewer__frame`,
+    );
+    expect(added).toBe(0);
   });
 
-  it("reuses the tab's view for the next file, which starts with scripts off", async function () {
-    await openInActiveTab("Interactive.html");
-    await clickToolbarButton("Scripts OFF");
-    expect(await frameSandbox()).toBe("allow-scripts");
+  it("reuses the tab's view for the next file", async function () {
+    await openInActiveTab("Mirror/script.html");
     await markActiveView();
 
     await openInActiveTab("Saved/Other page.html");

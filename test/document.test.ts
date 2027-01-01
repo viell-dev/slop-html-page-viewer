@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { JSDOM } from "jsdom";
 import "./support/dom";
 import {
   absoluteUrls,
-  COPY_FILE_LIMIT,
-  COPY_PAGE_LIMIT,
   DISCARD_LIMIT,
   inlineStylesheet,
-  type LocalFiles,
   type PageContext,
   type PageOptions,
   pagePolicy,
@@ -58,21 +54,11 @@ describe("CSS token boundaries (#91)", () => {
     assert.ok(result.includes("@media screen"));
   });
 
-  it("copies only URL tokens in style elements and inline styles", async () => {
-    const ctx = context({});
-    const reads: string[] = [];
+  it("looks up only URL tokens in style elements and inline styles", async () => {
+    const ctx = finding({});
     const css = String.raw`content: 'url(ghost.png)'; /* url(ghost.png) */ background: u\72l(real.png)`;
-    const result = await preparePage(`<style>p { ${css} }</style><p style="${css}">Text</p>`, ctx, {
-      copyFiles: {
-        size: () => 1,
-        async readBinary(path) {
-          reads.push(path);
-          return new Uint8Array([1]).buffer;
-        },
-      },
-    });
-    assert.deepEqual(reads, ["Saved/real.png"]);
-    assert.equal(result.copiedFiles?.copied, 1);
+    const result = await preparePage(`<style>p { ${css} }</style><p style="${css}">Text</p>`, ctx);
+    assert.deepEqual(ctx.asked, ["Saved/real.png", "Saved/real.png"]);
     const doc = parse(result.html);
     for (const value of [
       doc.querySelector("style")!.textContent,
@@ -80,38 +66,29 @@ describe("CSS token boundaries (#91)", () => {
     ]) {
       assert.ok(value.includes("'url(ghost.png)'"));
       assert.ok(value.includes("/* url(ghost.png) */"));
-      assert.ok(value.includes("data:image/png;base64,AQ=="));
+      assert.ok(value.includes(`url("${VAULT}Found/real.png")`));
     }
   });
 
-  it("reads and copies only real imports and URLs in a shadow root's stylesheets (#124)", async () => {
+  it("reads and looks up only real imports and URLs in a shadow root's stylesheets (#124)", async () => {
     const literal = `p::after { content: 'url(ghost.png) @import "ghost.css";' } /* @import "ghost.css"; url(ghost.png) */`;
     const css = `@import "real.css"; ${literal} a { background: url(real.png) }`;
-    const ctx = context({
+    const ctx = finding({
       "Saved/sheet.css": css,
       "Saved/real.css": "REAL{}",
       "Saved/ghost.css": "GHOST{}",
     });
-    const reads: string[] = [];
     const style = `content: 'url(ghost.png)'; /* url(ghost.png) */ background: url(real.png)`;
     const html = [
       `<div><template shadowrootmode="open">`,
       `<style>${css}</style><link rel="stylesheet" href="sheet.css"><p style="${style}">x</p>`,
       `</template></div>`,
     ].join("");
-    const result = await preparePage(html, ctx, {
-      copyFiles: {
-        size: () => 1,
-        async readBinary(path) {
-          reads.push(path);
-          return new Uint8Array([1]).buffer;
-        },
-      },
-    });
+    const result = await preparePage(html, ctx);
     // The link first, with its import, then the shadow root's own <style>,
     // whose import of the same file reads it no more (#154).
     assert.deepEqual(ctx.reads, ["Saved/sheet.css", "Saved/real.css"]);
-    assert.deepEqual(reads, ["Saved/real.png"]);
+    assert.deepEqual([...new Set(ctx.asked)], ["Saved/real.png"]);
     assert.ok(!result.html.includes("GHOST"));
     const content = parse(result.html).querySelector("template")!.content;
     const sheets = [...content.querySelectorAll("style")].map((element) => element.textContent);
@@ -119,7 +96,7 @@ describe("CSS token boundaries (#91)", () => {
     for (const value of [...sheets, content.querySelector("p")!.getAttribute("style")!]) {
       assert.ok(value.includes("'url(ghost.png)"), value);
       assert.ok(value.includes("/* "), value);
-      assert.ok(value.includes("data:image/png;base64,AQ=="), value);
+      assert.ok(value.includes(`url("${VAULT}Found/real.png")`), value);
     }
     for (const sheet of sheets) {
       assert.ok(sheet.includes(literal), sheet);
@@ -128,7 +105,7 @@ describe("CSS token boundaries (#91)", () => {
   });
 });
 
-it("does not read or copy literal resources after malformed quoted functions", async () => {
+it("does not read or look up literal resources after malformed quoted functions", async () => {
   for (const css of [
     `a { b: url("x" ")"); } p::after { content: "url(ghost.png)" }`,
     `a { b: url("x" /* ) " */ ); } p::after { content: "url(ghost.png)" }`,
@@ -156,19 +133,10 @@ it("does not read or copy literal resources after malformed quoted functions", a
     const shadow = (sheet: string) =>
       `<div><template shadowrootmode="open">${sheet}</template></div>`;
     for (const html of [...sheets, ...sheets.map(shadow)]) {
-      const ctx = context({ "Saved/sheet.css": css, "Saved/ghost.css": "GHOST{}" });
-      const reads: string[] = [];
-      const result = await preparePage(html, ctx, {
-        copyFiles: {
-          size: () => 1,
-          async readBinary(path) {
-            reads.push(path);
-            return new Uint8Array([1]).buffer;
-          },
-        },
-      });
+      const ctx = finding({ "Saved/sheet.css": css, "Saved/ghost.css": "GHOST{}" });
+      const result = await preparePage(html, ctx);
       assert.deepEqual(ctx.reads, html.includes("<link") ? ["Saved/sheet.css"] : [], css);
-      assert.deepEqual(reads, [], css);
+      assert.ok(!ctx.asked.includes("Saved/ghost.png"), css);
       assert.ok(!result.html.includes("GHOST"), css);
     }
   }
@@ -189,35 +157,28 @@ describe("<style> text that Chromium applies (#143)", () => {
   const shadow = (html: string) => `<div><template shadowrootmode="open">${html}</template></div>`;
   const places = [(html: string) => html, shadow];
 
-  /** Prepares a page without and with copying files, recording what each reads and copies. */
+  /**
+   * Prepares a page whose files are where it names them, and one whose files
+   * are found by name, recording what each reads and looks up.
+   */
   async function prepared(html: string) {
     const results = [];
-    for (const copying of [false, true]) {
-      const ctx = context({
+    for (const byName of [false, true]) {
+      const files = {
         "Saved/real.css": "REAL{}",
         "Saved/ghost.css": "GHOST{}",
         "Saved/markup.css": 'a::after { content: "</svg></math><p id=escaped>x</p>" }',
-      });
-      const copies: string[] = [];
-      const result = await preparePage(html, ctx, {
-        copyFiles: copying
-          ? {
-              size: () => 1,
-              async readBinary(path) {
-                copies.push(path);
-                return new Uint8Array([1]).buffer;
-              },
-            }
-          : undefined,
-      });
+      };
+      const ctx = byName ? finding(files) : { ...context(files), asked: [] };
+      const result = await preparePage(html, ctx);
       const page = parse(result.html);
       const root = page.querySelector("template")?.content ?? page;
-      results.push({ copying, reads: ctx.reads, copies, html: result.html, root });
+      results.push({ byName, reads: ctx.reads, asked: ctx.asked, html: result.html, root });
     }
     return results;
   }
 
-  it("reads and copies nothing that only an SVG <style>'s child elements or a MathML <style> name", async () => {
+  it("reads and looks up nothing that only an SVG <style>'s child elements or a MathML <style> name", async () => {
     for (const [html, kept = html] of [
       [
         '<svg><style><desc>@import "ghost.css";</desc>circle { fill: red }<desc>a { b: url(ghost.png) }</desc></style></svg>',
@@ -231,9 +192,9 @@ describe("<style> text that Chromium applies (#143)", () => {
       ],
     ]) {
       for (const place of places) {
-        for (const { copying, reads, copies, html: copy } of await prepared(place(html))) {
-          const what = `${place(html)}, copying: ${copying}`;
-          assert.deepEqual({ reads, copies }, { reads: [], copies: [] }, what);
+        for (const { byName, reads, asked, html: copy } of await prepared(place(html))) {
+          const what = `${place(html)}, by name: ${byName}`;
+          assert.deepEqual({ reads, asked }, { reads: [], asked: [] }, what);
           assert.ok(copy.includes(kept), what);
         }
       }
@@ -245,26 +206,26 @@ describe("<style> text that Chromium applies (#143)", () => {
     const html =
       '<svg><style>@import "real.css";<desc>a { b: url(ghost.png) }</desc> c { d: url(re<g></g>al.png) }</style></svg>';
     for (const place of places) {
-      for (const { copying, reads, copies, root } of await prepared(place(html))) {
+      for (const { byName, reads, asked, root } of await prepared(place(html))) {
         const style = root.querySelector("style")!;
-        // Without copying, the URL keeps its text, which the copy's <base> resolves (#177).
-        const url = copying ? 'url("data:image/png;base64,AQ==")' : "url(real.png)";
+        // A URL that leads to its file keeps its text, which the copy's <base> resolves (#177).
+        const url = byName ? `url("${VAULT}Found/real.png")` : "url(real.png)";
         assert.deepEqual(
           {
             reads,
-            copies,
+            asked,
             nodes: [...style.childNodes].map((node) => node.nodeName),
             text: style.firstChild!.textContent,
             desc: style.querySelector("desc")!.textContent,
           },
           {
             reads: ["Saved/real.css"],
-            copies: copying ? ["Saved/real.png"] : [],
+            asked: byName ? ["Saved/real.png"] : [],
             nodes: ["#text", "desc", "g"],
             text: `REAL{} c { d: ${url} }`,
             desc: "a { b: url(ghost.png) }",
           },
-          `${place(html)}, copying: ${copying}`,
+          `${place(html)}, by name: ${byName}`,
         );
       }
     }
@@ -292,8 +253,8 @@ describe("<style> text that Chromium applies (#143)", () => {
       '<math><link rel="stylesheet" href="markup.css"></math>',
     ]) {
       for (const place of places) {
-        for (const { copying, reads, root } of await prepared(place(html))) {
-          const what = `${place(html)}, copying: ${copying}`;
+        for (const { byName, reads, root } of await prepared(place(html))) {
+          const what = `${place(html)}, by name: ${byName}`;
           assert.deepEqual(reads, [], what);
           assert.equal(root.querySelector("#escaped"), null, what);
           assert.equal(root.querySelectorAll("link").length, 1, what);
@@ -322,25 +283,21 @@ describe("<style> and <link> elements that Chromium applies, by type and disable
   const emSpace = String.fromCodePoint(0x2003);
   const noBreakSpace = String.fromCodePoint(0xa0);
 
-  /** Prepares a page in the document and in a shadow root, without and with copying files. */
+  /**
+   * Prepares a page in the document and in a shadow root, with its files where
+   * it names them and with files that are found by name.
+   */
   async function prepared(html: string) {
     const results = [];
     for (const place of places) {
-      for (const copying of [false, true]) {
-        const ctx = context({ "Saved/real.css": "REAL{}" });
-        const copies: string[] = [];
-        const copyFiles: LocalFiles = {
-          size: () => 1,
-          async readBinary(path) {
-            copies.push(path);
-            return new Uint8Array([1]).buffer;
-          },
-        };
-        const result = await preparePage(place(html), ctx, copying ? { copyFiles } : {});
+      for (const byName of [false, true]) {
+        const files = { "Saved/real.css": "REAL{}" };
+        const ctx = byName ? finding(files) : { ...context(files), asked: [] };
+        const result = await preparePage(place(html), ctx);
         const page = parse(result.html);
         const root = page.querySelector("template")?.content ?? page;
-        const what = `${place(html)}, copying: ${copying}`;
-        results.push({ what, copying, reads: ctx.reads, copies, html: result.html, root });
+        const what = `${place(html)}, by name: ${byName}`;
+        results.push({ what, byName, reads: ctx.reads, asked: ctx.asked, html: result.html, root });
       }
     }
     return results;
@@ -349,16 +306,16 @@ describe("<style> and <link> elements that Chromium applies, by type and disable
   it("prepares a <style> whose type is CSS, and leaves any other as the page has it", async () => {
     const css = '@import "real.css"; p { b: url(real.png) }';
     for (const type of [null, "", "text/css", "TEXT/CSS", "Text/Css"]) {
-      for (const { what, copying, reads, copies, root } of await prepared(
+      for (const { what, byName, reads, asked, root } of await prepared(
         `<style${typed(type)}>${css}</style>`,
       )) {
-        // Without copying, the URL keeps its text, which the copy's <base> resolves (#177).
-        const url = copying ? 'url("data:image/png;base64,AQ==")' : "url(real.png)";
+        // A URL that leads to its file keeps its text, which the copy's <base> resolves (#177).
+        const url = byName ? `url("${VAULT}Found/real.png")` : "url(real.png)";
         assert.deepEqual(
-          { reads, copies, text: root.querySelector("style")!.textContent },
+          { reads, asked, text: root.querySelector("style")!.textContent },
           {
             reads: ["Saved/real.css"],
-            copies: copying ? ["Saved/real.png"] : [],
+            asked: byName ? ["Saved/real.png"] : [],
             text: `REAL{} p { b: ${url} }`,
           },
           what,
@@ -378,11 +335,10 @@ describe("<style> and <link> elements that Chromium applies, by type and disable
       "text/plain",
       "text/css2",
     ]) {
-      // Its text stays as written, for the page's scripts to read, with an
-      // unquoted URL at its end left open.
+      // Its text stays as written, with an unquoted URL at its end left open.
       const style = `<style${typed(type)}>${css} q { r: url(open.png</style>`;
-      for (const { what, reads, copies, html } of await prepared(style)) {
-        assert.deepEqual({ reads, copies }, { reads: [], copies: [] }, what);
+      for (const { what, reads, asked, html } of await prepared(style)) {
+        assert.deepEqual({ reads, asked }, { reads: [], asked: [] }, what);
         assert.ok(html.includes(style), what);
       }
     }
@@ -572,39 +528,28 @@ describe("attributes that HTML splits or strips on ASCII whitespace (#192)", () 
     assert.deepEqual(ctx.reads, ["Saved/b.css"]);
   });
 
-  it("copies the file of a URL attribute or a srcset candidate that holds such a space, and splits a srcset on ASCII whitespace", async () => {
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
+  it("names the file of a URL attribute or a srcset candidate that holds such a space, and splits a srcset on ASCII whitespace", async () => {
+    const ctx = finding({});
     const copy = parse(
       await prepare(
         [
           `<img src=" ${nbsp}nb.png "><img srcset="a${nbsp}b.png 2x, c.png 1x">`,
-          `<img srcset="ff.png\f1x, tab.png\t2x"><script src="${emSpace}s.js"></script>`,
+          `<img srcset="ff.png\f1x, tab.png\t2x"><audio src="${emSpace}s.mp3"></audio>`,
         ].join(""),
-        context({}),
-        { copyFiles },
+        ctx,
       ),
     );
-    assert.deepEqual(
-      copies.sort(),
-      [
-        ...[`Saved/${nbsp}nb.png`, `Saved/a${nbsp}b.png`, "Saved/c.png"],
-        ...["Saved/ff.png", "Saved/tab.png", `Saved/${emSpace}s.js`],
-      ].sort(),
-    );
-    const data = (type: string) => `data:${type};base64,AQ==`;
+    assert.deepEqual(ctx.asked, [
+      ...[`Saved/${nbsp}nb.png`, `Saved/a${nbsp}b.png`, "Saved/c.png"],
+      ...["Saved/ff.png", "Saved/tab.png", `Saved/${emSpace}s.mp3`],
+    ]);
+    const found = (name: string) => `${VAULT}Found/${encodeURIComponent(name)}`;
     assert.deepEqual(
       [...copy.images].map((image) => image.getAttribute("src") ?? image.getAttribute("srcset")),
       [
-        data("image/png"),
-        `${data("image/png")} 2x, ${data("image/png")} 1x`,
-        `${data("image/png")}\f1x, ${data("image/png")}\t2x`,
+        found(`${nbsp}nb.png`),
+        `${found(`a${nbsp}b.png`)} 2x, ${found("c.png")} 1x`,
+        `${found("ff.png")}\f1x, ${found("tab.png")}\t2x`,
       ],
     );
   });
@@ -640,18 +585,9 @@ it("leaves a NUL before url( in a linked stylesheet a function name, as CSS read
   const css = "a { b: \0url(ghost.png) } c { d: url(real\0.png) }";
   const link = '<link rel="stylesheet" href="sheet.css">';
   for (const html of [link, `<div><template shadowrootmode="open">${link}</template></div>`]) {
-    const ctx = context({ "Saved/sheet.css": css });
-    const reads: string[] = [];
-    const result = await preparePage(html, ctx, {
-      copyFiles: {
-        size: () => 1,
-        async readBinary(path) {
-          reads.push(path);
-          return new Uint8Array([1]).buffer;
-        },
-      },
-    });
-    assert.deepEqual(reads, ["Saved/real�.png"], html);
+    const ctx = finding({ "Saved/sheet.css": css });
+    const result = await preparePage(html, ctx);
+    assert.deepEqual(ctx.asked, ["Saved/real�.png"], html);
     assert.ok(result.html.includes("url(ghost.png)"), html);
   }
 });
@@ -925,25 +861,6 @@ describe("stylesheet limits (#154)", () => {
     assert.ok(!copy.includes("<link"));
   });
 
-  it("copies a repeated stylesheet's files once for each place, within the copy limits", async () => {
-    const ctx = context({ "Saved/item.css": ".item { background: url(dot.png) }" });
-    const component = `<x-item><template shadowrootmode="open"><link rel="stylesheet" href="item.css"></template></x-item>`;
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1_000_000,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-    const result = await preparePage(component.repeat(40), ctx, { copyFiles });
-    // Each place counts against the page's limit, so 32 of the 40 fit in 32 MB.
-    assert.equal(result.html.split('url("data:image/png;base64,AQ==")').length - 1, 32);
-    assert.equal(result.html.split(`url("${VAULT}Saved/dot.png")`).length - 1, 8);
-    assert.deepEqual(result.copiedFiles, { copied: 1, leftOut: 1 });
-    assert.deepEqual(copies, ["Saved/dot.png"]);
-  });
-
   it("counts every link and import that it follows, also of missing, too large, and left out stylesheets", async () => {
     // The page's repeated links and imports of a stylesheet prepared whole
     // count once, so these are imports in a linked stylesheet, which count
@@ -1026,15 +943,17 @@ it("handles repeated malformed URL openers without quadratic work", () => {
 
 /**
  * Prepares a stylesheet in each place that a page can have one: a <style>, a
- * linked file, and both of those in a shadow root (#124), each with and
- * without copying local files. Reports, for each, the stylesheets read apart
- * from the linked one, the files copied, and the prepared stylesheet's text.
+ * linked file, and both of those in a shadow root (#124), each with its files
+ * where it names them and with files that are found by name. Reports, for each,
+ * the stylesheets read apart from the linked one, the files looked up by name,
+ * and the prepared stylesheet's text.
  */
 async function everyPlace(css: string, files: Record<string, string>) {
   const results: {
     place: string;
+    byName: boolean;
     reads: string[];
-    copies: string[];
+    asked: string[];
     text: string;
     texts: string[];
   }[] = [];
@@ -1042,23 +961,17 @@ async function everyPlace(css: string, files: Record<string, string>) {
   const shadow = (sheet: string) =>
     `<div><template shadowrootmode="open">${sheet}</template></div>`;
   for (const html of [...sheets, ...sheets.map(shadow)]) {
-    for (const copying of [false, true]) {
-      const ctx = context({ ...files, "Saved/sheet.css": css });
-      const copies: string[] = [];
-      const copyFiles: LocalFiles = {
-        size: () => 1,
-        async readBinary(path) {
-          copies.push(path);
-          return new Uint8Array([1]).buffer;
-        },
-      };
-      const result = await preparePage(html, ctx, copying ? { copyFiles } : {});
+    for (const byName of [false, true]) {
+      const all = { ...files, "Saved/sheet.css": css };
+      const ctx = byName ? finding(all) : { ...context(all), asked: [] };
+      const result = await preparePage(html, ctx);
       const doc = parse(result.html);
       const root = html.includes("<template") ? doc.querySelector("template")!.content : doc;
       results.push({
-        place: `${html}${copying ? ", copying" : ""}`,
+        place: `${html}${byName ? ", by name" : ""}`,
+        byName,
         reads: ctx.reads.filter((path) => path !== "Saved/sheet.css"),
-        copies,
+        asked: [...new Set(ctx.asked)],
         text: root.querySelector("style")!.textContent,
         texts: [...root.querySelectorAll("style")].map((style) => style.textContent),
       });
@@ -1460,28 +1373,6 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
       [...both.querySelectorAll("p")].map((p) => p.getAttribute("style")),
       [absolute.repeat(three), declaration.repeat(three)],
     );
-    // With copying, the files of those kept as written come from the page's
-    // folder still, where Chromium finds them.
-    const copies = new Set<string>();
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.add(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-    const png = "a{b:url(c.png)}";
-    const pngs = Math.floor(
-      LIMIT / (`a{b:url("${VAULT}Saved/${folder}/c.png")}`.length - png.length),
-    );
-    const d = "b:url(d.png);";
-    const ds = Math.floor(LIMIT / (`b:url("${VAULT}Saved/${folder}/d.png");`.length - d.length));
-    await prepare(
-      `<style>${png.repeat(pngs + 1)}</style><p style="${d.repeat(ds + 1)}">x</p>${late}`,
-      context({}, page),
-      { copyFiles },
-    );
-    assert.deepEqual([...copies].sort(), [`Saved/${folder}/c.png`, `Saved/${folder}/d.png`]);
   });
 
   it("finds by name the references of a <style> whose imports stay as written", async () => {
@@ -1658,7 +1549,7 @@ describe("what preparing adds to the page's own markup (#184)", () => {
       "<style>{([</style>",
     ]) {
       const html = link + markup.repeat(1_000);
-      const { html: copy } = await preparePage(html, context(full), { openShadowRoots: true });
+      const { html: copy } = await preparePage(html, context(full));
       assert.ok(copy.includes("x".repeat(100)));
       assert.ok(copy.length <= html.length + LIMIT + markup.length * 1_000 + 1_000, markup);
     }
@@ -2218,18 +2109,18 @@ describe("what inlining keeps of each stylesheet's context (#152)", () => {
     assert.deepEqual(repeat.reads, ["Saved/sheet.css", "Saved/a.css"]);
   });
 
-  it("keeps a kept import after an inlined one in every place, and copies files alike", async () => {
+  it("keeps a kept import after an inlined one in every place, and looks files up alike", async () => {
     for (const [kept, count] of [
       [FONTS, 2],
       [WEB, 1],
     ] as const) {
       const css = `@import "a.css"; @import url(${kept}); p { background: url(dot.png) }`;
-      for (const { place, texts, copies } of await everyPlace(css, {
+      for (const { place, byName, texts, asked } of await everyPlace(css, {
         "Saved/a.css": "a { background: url(dot.png) }",
       })) {
         assert.equal(texts.length, count, place);
         assert.ok(texts.at(-1)!.includes(`@import url("${kept}");`), place);
-        assert.deepEqual(copies, place.includes("copying") ? ["Saved/dot.png"] : [], place);
+        assert.deepEqual(asked, byName ? ["Saved/dot.png"] : [], place);
       }
     }
   });
@@ -2254,7 +2145,7 @@ describe("what inlining keeps of each stylesheet's context (#152)", () => {
 });
 
 describe("the end of an imported stylesheet (#139)", () => {
-  it("copies no file that the importing sheet names only in a string, in every place", async () => {
+  it("looks up no file that the importing sheet names only in a string, in every place", async () => {
     for (const [imported, css] of [
       ['"', '@import "a.css"; p { content: "url(ghost.png)" }'],
       ["/*", '@import "a.css"; p { content: "*/ url(ghost.png)" }'],
@@ -2262,11 +2153,11 @@ describe("the end of an imported stylesheet (#139)", () => {
       ["a { b: 'c\\", `@import "a.css"; p { content: "' url(ghost.png)" }`],
       ['"', '@import "a.css" screen; p { content: "url(ghost.png)" }'],
     ]) {
-      for (const { place, reads, copies, text } of await everyPlace(css, {
+      for (const { place, reads, asked, text } of await everyPlace(css, {
         "Saved/a.css": imported,
       })) {
         assert.deepEqual(reads, ["Saved/a.css"], `${imported} in ${place}`);
-        assert.deepEqual(copies, [], `${imported} in ${place}`);
+        assert.deepEqual(asked, [], `${imported} in ${place}`);
         assert.ok(
           text.endsWith(css.slice(css.indexOf(";") + 1)),
           `${imported} in ${place}: ${text}`,
@@ -2286,15 +2177,17 @@ describe("the end of an imported stylesheet (#139)", () => {
       // "@1" starts a qualified rule, which a block ends, not a ";".
       ["@1;", "@1;{}"],
     ]) {
-      for (const { place, copies, text } of await everyPlace(css, { "Saved/a.css": imported })) {
+      for (const { place, byName, asked, text } of await everyPlace(css, {
+        "Saved/a.css": imported,
+      })) {
         // A linked stylesheet's URL is made absolute; a <style>'s keeps its text (#177).
-        const url = place.endsWith("copying")
-          ? 'url("data:image/png;base64,AQ==")'
+        const url = byName
+          ? `url("${VAULT}Found/real.png")`
           : place.includes("<link")
             ? `url("${VAULT}Saved/real.png")`
             : "url(real.png)";
         assert.equal(text, `${closed} p { background: ${url} }`, place);
-        assert.deepEqual(copies, place.endsWith("copying") ? ["Saved/real.png"] : [], place);
+        assert.deepEqual(asked, byName ? ["Saved/real.png"] : [], place);
       }
     }
   });
@@ -2302,9 +2195,10 @@ describe("the end of an imported stylesheet (#139)", () => {
   it("closes an imported sheet before resolving its own URLs", async () => {
     // To CSS, an unquoted URL at the end of a stylesheet is a URL, of that stylesheet's.
     const files = { "Saved/css/a.css": "p { background: url(img.png" };
-    for (const { place, copies, text } of await everyPlace('@import "css/a.css";', files)) {
-      if (place.endsWith("copying")) assert.deepEqual(copies, ["Saved/css/img.png"], place);
-      else assert.equal(text, `p { background: url("${VAULT}Saved/css/img.png")}`, place);
+    for (const { place, byName, asked, text } of await everyPlace('@import "css/a.css";', files)) {
+      assert.deepEqual(asked, byName ? ["Saved/css/img.png"] : [], place);
+      const url = `${VAULT}${byName ? "Found" : "Saved/css"}/img.png`;
+      assert.equal(text, `p { background: url("${url}")}`, place);
     }
   });
 
@@ -2344,49 +2238,18 @@ describe("the end of a page's own stylesheet (#155)", () => {
   it("resolves an unquoted URL at the end of a linked stylesheet against that stylesheet", async () => {
     const link = '<link rel="stylesheet" href="css/a.css">';
     for (const html of [link, `<div><template shadowrootmode="open">${link}</template></div>`]) {
-      for (const copying of [false, true]) {
-        const ctx = context({ "Saved/css/a.css": "p { background: url(img.png" });
-        const copies: string[] = [];
-        const copyFiles: LocalFiles = {
-          size: () => 1,
-          async readBinary(path) {
-            copies.push(path);
-            return new Uint8Array([1]).buffer;
-          },
-        };
-        const result = await preparePage(html, ctx, copying ? { copyFiles } : {});
-        const doc = parse(result.html);
+      for (const byName of [false, true]) {
+        const files = { "Saved/css/a.css": "p { background: url(img.png" };
+        const doc = parse(await prepare(html, byName ? finding(files) : context(files)));
         const root = html.includes("<template") ? doc.querySelector("template")!.content : doc;
-        const url = copying ? "data:image/png;base64,AQ==" : `${VAULT}Saved/css/img.png`;
-        assert.deepEqual(
-          { copies, text: root.querySelector("style")!.textContent },
-          {
-            copies: copying ? ["Saved/css/img.png"] : [],
-            text: `p { background: url("${url}")}`,
-          },
-          `${html}, copying: ${copying}`,
+        const url = `${VAULT}${byName ? "Found" : "Saved/css"}/img.png`;
+        assert.equal(
+          root.querySelector("style")!.textContent,
+          `p { background: url("${url}")}`,
+          `${html}, by name: ${byName}`,
         );
       }
     }
-  });
-
-  it("copies the file of an unquoted URL at the end of a <style>", async () => {
-    const ctx = context({});
-    const copies: string[] = [];
-    const result = await preparePage("<style>p { background: url(img.png</style>", ctx, {
-      copyFiles: {
-        size: () => 1,
-        async readBinary(path) {
-          copies.push(path);
-          return new Uint8Array([1]).buffer;
-        },
-      },
-    });
-    assert.deepEqual(copies, ["Saved/img.png"]);
-    assert.equal(
-      parse(result.html).querySelector("style")!.textContent,
-      'p { background: url("data:image/png;base64,AQ==")}',
-    );
   });
 
   it("locates the file of an unquoted URL at the end of a <style> by name", async () => {
@@ -2426,24 +2289,12 @@ describe("strings that image-set() takes as URLs (#179)", () => {
     `b { background: -webkit-image-set("${VAULT}Theme/x.png" 1x), url("${VAULT}Theme/y.png") }`,
   ].join("\n");
 
-  function copying(): LocalFiles & { copies: string[] } {
-    const copies: string[] = [];
-    return {
-      copies,
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-  }
-
   it("makes them absolute against their stylesheet, keeping them strings", async () => {
     assert.equal(absoluteUrls(css, sheetUrl), absolute);
     assert.deepEqual(await inlineStylesheet(css, sheetUrl, context({})), [absolute]);
   });
 
-  it("makes them absolute in every place that a page links or imports a stylesheet, and copies their files", async () => {
+  it("makes them absolute in every place that a page links or imports a stylesheet, and finds their files by name", async () => {
     const shadow = (html: string) =>
       `<div><template shadowrootmode="open">${html}</template></div>`;
     const sheets = [
@@ -2452,28 +2303,27 @@ describe("strings that image-set() takes as URLs (#179)", () => {
       '<link rel="stylesheet" href="../Theme/main.css">',
     ];
     for (const html of [...sheets, ...sheets.map(shadow)]) {
-      for (const copy of [undefined, copying()]) {
-        const ctx = context({ "Theme/site.css": css, "Theme/main.css": '@import "site.css";' });
-        const page = parse(await prepare(html, ctx, { copyFiles: copy }));
+      for (const byName of [false, true]) {
+        const files = { "Theme/site.css": css, "Theme/main.css": '@import "site.css";' };
+        const ctx = byName ? finding(files) : { ...context(files), asked: [] };
+        const page = parse(await prepare(html, ctx));
         const root = page.querySelector("template")?.content ?? page;
-        const text = root.querySelector("style")!.textContent;
-        const what = `${html}, copying: ${copy !== undefined}`;
-        if (copy === undefined) assert.equal(text, absolute, what);
-        else {
-          // The 2x image is copied too: Chromium loads the one for the screen's density.
-          assert.deepEqual(
-            copy.copies.sort(),
-            ["Theme/icon.png", "Theme/icon@2x.png", "Theme/x.png", "Theme/y.png"],
-            what,
-          );
-          assert.ok(text.includes(`image-set("data:image/png;base64,AQ==" 1x`), what);
-          assert.ok(text.includes(`-webkit-image-set("data:image/png;base64,AQ==" 1x)`), what);
-        }
+        const what = `${html}, by name: ${byName}`;
+        assert.equal(
+          root.querySelector("style")!.textContent,
+          byName ? absolute.replaceAll("/Theme/", "/Found/").replace("icon@", "icon%40") : absolute,
+          what,
+        );
+        assert.deepEqual(
+          ctx.asked,
+          byName ? ["Theme/icon.png", "Theme/icon@2x.png", "Theme/x.png", "Theme/y.png"] : [],
+          what,
+        );
       }
     }
   });
 
-  it("copies the files of the page's own <style> and style attributes, and finds them by name", async () => {
+  it("finds the files of the page's own <style> and style attributes by name", async () => {
     const own = `background: image-set("icon.png" 1x, "found.png" 2x)`;
     const html = `<style>a { ${own} }</style><p style='${own}'>x</p>`;
     const ctx: PageContext = {
@@ -2486,24 +2336,18 @@ describe("strings that image-set() takes as URLs (#179)", () => {
     const page = parse(await prepare(html, ctx));
     assert.equal(page.querySelector("style")!.textContent, `a { ${located} }`);
     assert.equal(page.querySelector("p")!.getAttribute("style"), located);
-    const copy = copying();
-    await prepare(html, ctx, { copyFiles: copy });
-    assert.deepEqual(copy.copies.sort(), ["Elsewhere/found.png", "Saved/icon.png"]);
   });
 
-  it("leaves the other strings as they are, and reads and copies nothing for them", async () => {
+  it("leaves the other strings as they are, and reads and looks up nothing for them", async () => {
     const strings = [
       `a::after { content: "ghost.png" }`,
       `@font-face { font-family: X; src: url(font.woff2) format("ghost.woff2"), local("ghost.ttf") }`,
       `b { background: image("ghost.png"); c: src("ghost.png"); d: cross-fade("ghost.png", "ghost.png") }`,
       `e { background: image-set(url(real.png) type("ghost.png") 1x) }`,
     ].join("\n");
-    const ctx = context({ "Theme/site.css": strings });
-    const copy = copying();
-    const page = parse(
-      await prepare('<link rel="stylesheet" href="../Theme/site.css">', ctx, { copyFiles: copy }),
-    );
-    assert.deepEqual(copy.copies.sort(), ["Theme/font.woff2", "Theme/real.png"]);
+    const ctx = finding({ "Theme/site.css": strings });
+    const page = parse(await prepare('<link rel="stylesheet" href="../Theme/site.css">', ctx));
+    assert.deepEqual(ctx.asked, ["Theme/font.woff2", "Theme/real.png"]);
     const text = page.querySelector("style")!.textContent;
     for (const kept of strings.match(/"ghost[^"]*"/g)!) assert.ok(text.includes(kept), kept);
   });
@@ -2615,36 +2459,6 @@ describe("a <base> after the page's stylesheets (#185)", () => {
     );
   });
 
-  it("copies the files that each resolves to into a page with scripts on", async () => {
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-    await prepare(html, context(files), { copyFiles });
-    const each = ["a.png", "b.png", "c.svg"];
-    const attributes = (ids: string[], folder: string) =>
-      ids.map((id) => `${folder}img/${id}d.png`);
-    // Each root's own files, and the imported and linked stylesheets' in their folder.
-    const before = [
-      ...each.map((name) => `Saved/img/${name}`),
-      ...attributes(["doc", "shadow", "nested"], "Saved/"),
-      "Saved/img/i.png",
-      "Saved/img/l.png",
-    ];
-    const after = [
-      ...each.map((name) => `Saved/sub/img/${name}`),
-      ...attributes(["later", "after", "shadowafter"], "Saved/sub/"),
-    ];
-    assert.deepEqual(
-      [...new Set(copies)].sort(),
-      [...before, ...after, "Saved/img/body.png"].sort(),
-    );
-  });
-
   it("applies the base that Chromium applies, or none", async () => {
     const style = `<style>a { b: url(img/x.png) }</style>`;
     for (const [head, base, text] of [
@@ -2750,19 +2564,16 @@ describe("a <base> after the page's resource attributes (#187)", () => {
       `<video src="r/${id}-video.webm" poster="r/${id}-poster.png">`,
       `<source src="r/${id}-vsource.webm"><track src="r/${id}-track.vtt"></video>`,
       `<audio src="r/${id}-audio.wav"></audio><input type="image" src="r/${id}-input.png">`,
-      `<iframe src="r/${id}-frame.html"></iframe><script src="r/${id}-script.js"></script>`,
       `<svg><use href="r/${id}-use.svg#s"/><use xlink:href="r/${id}-xuse.svg#s"/>`,
       `<image href="r/${id}-image.png"/><image xlink:href="r/${id}-ximage.png"/></svg>`,
-      `<embed src="r/${id}-embed.svg"><object data="r/${id}-object.svg"></object>`,
-      // The backgrounds, SVG filter images, and SVG scripts of #198.
+      // The backgrounds and SVG filter images of #198.
       `<table background="r/${id}-table.png"><colgroup background="r/${id}-colgroup.png">`,
       `<col background="r/${id}-col.png"></colgroup><thead background="r/${id}-thead.png">`,
       `<tr background="r/${id}-tr.png"><th background="r/${id}-th.png"></th></tr></thead>`,
       `<tbody background="r/${id}-tbody.png"><tr><td background="r/${id}-td.png"></td></tr>`,
       `</tbody><tfoot background="r/${id}-tfoot.png"></tfoot></table>`,
       `<svg><filter><feImage href="r/${id}-fe.png"/><feImage xlink:href="r/${id}-xfe.png"/>`,
-      `</filter><script href="r/${id}-svgscript.js"></script>`,
-      `<script xlink:href="r/${id}-xsvgscript.js"></script></svg>`,
+      `</filter></svg>`,
     ].join("");
   const html = [
     tree("doc"),
@@ -2795,14 +2606,10 @@ describe("a <base> after the page's resource attributes (#187)", () => {
       "track src": url("track.vtt"),
       "audio src": url("audio.wav"),
       "input src": url("input.png"),
-      "iframe src": url("frame.html"),
-      "script src": url("script.js"),
       "use href": url("use.svg#s"),
       "use xlink:href": url("xuse.svg#s"),
       "image href": url("image.png"),
       "image xlink:href": url("ximage.png"),
-      "embed src": url("embed.svg"),
-      "object data": url("object.svg"),
       "table background": url("table.png"),
       "colgroup background": url("colgroup.png"),
       "col background": url("col.png"),
@@ -2814,8 +2621,6 @@ describe("a <base> after the page's resource attributes (#187)", () => {
       "tfoot background": url("tfoot.png"),
       "feImage href": url("fe.png"),
       "feImage xlink:href": url("xfe.png"),
-      "script href": url("svgscript.js"),
-      "script xlink:href": url("xsvgscript.js"),
     };
   }
 
@@ -2839,35 +2644,6 @@ describe("a <base> after the page's resource attributes (#187)", () => {
         after: expected("after", false),
         shadowafter: expected("shadowafter", false),
       },
-    );
-  });
-
-  it("copies the files that each resolves to into a page with scripts on", async () => {
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-    await prepare(html, context({}), { copyFiles });
-    const names = [
-      ...["img.png", "a.png", "b.png", "source.png", "video.webm", "poster.png"],
-      ...["vsource.webm", "track.vtt", "audio.wav", "input.png", "script.js"],
-      ...["image.png", "ximage.png"],
-      ...["table.png", "colgroup.png", "col.png", "thead.png", "tr.png", "th.png"],
-      ...["tbody.png", "td.png", "tfoot.png", "fe.png", "xfe.png"],
-      ...["svgscript.js", "xsvgscript.js"],
-    ];
-    const files = (id: string, folder: string) =>
-      names.map((name) => `Saved/${folder}r/${id}-${name}`);
-    assert.deepEqual(
-      [...new Set(copies)].sort(),
-      [
-        ...["doc", "shadow"].flatMap((id) => files(id, "")),
-        ...["later", "after", "shadowafter"].flatMap((id) => files(id, "sub/")),
-      ].sort(),
     );
   });
 
@@ -2930,11 +2706,11 @@ describe("a <base> after the page's resource attributes (#187)", () => {
   });
 });
 
-describe("background attributes, SVG filter images, and SVG scripts (#198)", () => {
+describe("background attributes and SVG filter images (#198)", () => {
   // Chromium loads the images of the background attributes of a table's
-  // elements and the <body>, and the files of an SVG <feImage> and <script>,
-  // as resources.e2e.ts checks. The tests of #187 above cover each kind before
-  // and after a later <base>, in shadow roots and templates, and copied.
+  // elements and the <body>, and the file of an SVG <feImage>, as
+  // resources.e2e.ts checks. The tests of #187 above cover each kind before
+  // and after a later <base>, in shadow roots and templates.
   const page = `${VAULT}Saved/`;
 
   it("makes a <body>'s background absolute before a later <base>, around which it is", async () => {
@@ -2954,21 +2730,12 @@ describe("background attributes, SVG filter images, and SVG scripts (#198)", () 
   it("reads each attribute only on the elements of the namespace that Chromium reads it on", async () => {
     const html = [
       `<div background="r/div.png"></div><span background="r/span.png"></span>`,
-      `<script href="r/html.js"></script><use href="r/html-use.svg#s"></use>`,
-      `<svg><script src="r/svg.js"></script><video src="r/svg.webm"/><rect background="r/rect.png"/>`,
+      `<use href="r/html-use.svg#s"></use><svg><video src="r/svg.webm"/><rect background="r/rect.png"/>`,
       // The HTML parser keeps these names in SVG, unlike <table> and <body>.
       `<td background="r/svg-td.png"/><tr background="r/svg-tr.png"/><col background="r/svg-col.png"/>`,
       `<use href="r/svg-use.svg#s"/></svg><base href="sub/">`,
     ].join("");
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-    const copy = parse(await prepare(html, context({}), { copyFiles }));
+    const copy = parse(await prepare(html, context({})));
     assert.deepEqual(
       [...copy.body.querySelectorAll("*")].flatMap((element) =>
         [...element.attributes]
@@ -2978,9 +2745,7 @@ describe("background attributes, SVG filter images, and SVG scripts (#198)", () 
       [
         "div background r/div.png",
         "span background r/span.png",
-        "script href r/html.js",
         "use href r/html-use.svg#s",
-        "script src r/svg.js",
         "video src r/svg.webm",
         "rect background r/rect.png",
         "td background r/svg-td.png",
@@ -2993,10 +2758,9 @@ describe("background attributes, SVG filter images, and SVG scripts (#198)", () 
       [...copy.querySelectorAll("svg td, svg tr, svg col")].map(({ namespaceURI }) => namespaceURI),
       Array(3).fill("http://www.w3.org/2000/svg"),
     );
-    assert.deepEqual(copies, [], "nothing of these is copied");
   });
 
-  it("prepares a page with a <constructor> element, in HTML, SVG, and shadow DOM, also copying files", async () => {
+  it("prepares a page with a <constructor> element, in HTML, SVG, and shadow DOM", async () => {
     // A page names its elements, so a lookup of attribute names in an object
     // would give a <constructor> the prototype's function as its names.
     const html = [
@@ -3005,82 +2769,16 @@ describe("background attributes, SVG filter images, and SVG scripts (#198)", () 
       `<div><template shadowrootmode="open"><constructor></constructor><img src="r/c.png">`,
       `</template></div><template><constructor></constructor></template><base href="sub/">`,
     ].join("");
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      readBinary: async () => new Uint8Array([1]).buffer,
-    };
-    for (const options of [{}, { copyFiles }]) {
-      const copy = parse(await prepare(html, context({}), options));
-      const shadow = copy.querySelector("template")!.content;
-      assert.deepEqual(
-        [
-          copy.querySelector("img")?.getAttribute("src"),
-          copy.querySelector("image")?.getAttribute("href"),
-          shadow.querySelector("img")?.getAttribute("src"),
-        ],
-        "copyFiles" in options
-          ? Array(3).fill("data:image/png;base64,AQ==")
-          : [`${page}r/a.png`, `${page}r/b.png`, `${page}r/c.png`],
-      );
-    }
-  });
-
-  it("copies their files as data: URLs of their types, by the same checks and limits", async () => {
-    const files: Record<string, string> = {
-      "Saved/bg.png": "B",
-      "Saved/fe.svg": "<svg/>",
-      "Saved/run.js": "J",
-      "Saved/notes.md": "Private text",
-      "Saved/huge.png": "H",
-    };
-    const sizes: Record<string, number> = { "Saved/huge.png": COPY_FILE_LIMIT + 1 };
-    const asked: string[] = [];
-    const reads: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: (path) => {
-        asked.push(path);
-        return sizes[path] ?? (path in files ? files[path].length : null);
-      },
-      async readBinary(path) {
-        reads.push(path);
-        return path in files ? new TextEncoder().encode(files[path]).buffer : null;
-      },
-    };
-    const html = [
-      `<table background="bg.png"><tr><td background="notes.md"></td>`,
-      `<td background="https://example.com/x.png"></td><td background="../../../../outside.png"></td>`,
-      `<td background="huge.png"></td><td background=""></td></tr></table>`,
-      `<svg><filter><feImage href="fe.svg#x"/><feImage href="#local"/></filter>`,
-      `<script href="run.js"></script></svg>`,
-    ].join("");
-    const prepared = await preparePage(html, context({}), { copyFiles });
-    const copy = parse(prepared.html);
-    const data = (type: string, text: string): string => `data:${type};base64,${btoa(text)}`;
+    const copy = parse(await prepare(html, context({})));
+    const shadow = copy.querySelector("template")!.content;
     assert.deepEqual(
-      [copy.querySelector("table"), ...copy.querySelectorAll("td")].map((element) =>
-        element?.getAttribute("background"),
-      ),
       [
-        data("image/png", "B"),
-        "notes.md",
-        "https://example.com/x.png",
-        "../../../../outside.png",
-        "huge.png",
-        "",
+        copy.querySelector("img")?.getAttribute("src"),
+        copy.querySelector("image")?.getAttribute("href"),
+        shadow.querySelector("img")?.getAttribute("src"),
       ],
+      [`${page}r/a.png`, `${page}r/b.png`, `${page}r/c.png`],
     );
-    assert.deepEqual(
-      [...copy.querySelectorAll("feImage")].map((image) => image.getAttribute("href")),
-      [`${data("image/svg+xml", "<svg/>")}#x`, "#local"],
-    );
-    assert.equal(
-      copy.querySelector("svg script")?.getAttribute("href"),
-      data("text/javascript", "J"),
-    );
-    assert.deepEqual(reads.sort(), ["Saved/bg.png", "Saved/fe.svg", "Saved/run.js"]);
-    for (const path of asked)
-      assert.match(path, /^Saved\/[^/]+\.(png|svg|js)$/, `asked about ${path}`);
-    assert.deepEqual(prepared.copiedFiles, { copied: 3, leftOut: 1 });
   });
 
   it("finds by name one that does not resolve as a path", async () => {
@@ -3091,16 +2789,15 @@ describe("background attributes, SVG filter images, and SVG scripts (#198)", () 
     };
     const html = [
       `<table><tr><td background="bg.png"></td></tr></table>`,
-      `<svg><filter><feImage xlink:href="fe.png"/></filter><script href="run.js"></script></svg>`,
+      `<svg><filter><feImage xlink:href="fe.png"/></filter></svg>`,
     ].join("");
     const copy = parse(await prepare(html, ctx));
     assert.deepEqual(
       [
         copy.querySelector("td")?.getAttribute("background"),
         copy.querySelector("feImage")?.getAttribute("xlink:href"),
-        copy.querySelector("svg script")?.getAttribute("href"),
       ],
-      [`${VAULT}Found/bg.png`, `${VAULT}Found/fe.png`, `${VAULT}Found/run.js`],
+      [`${VAULT}Found/bg.png`, `${VAULT}Found/fe.png`],
     );
   });
 });
@@ -3139,37 +2836,6 @@ describe("a string or url( left open at the end of a style attribute (#194)", ()
     ]);
   });
 
-  it("copies the file of such a reference into a page with scripts on, in every place", async () => {
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
-    const html = [
-      styled(open("doc")),
-      `<div><template shadowrootmode="open">${styled(open("shadow"))}</template></div>`,
-      `<base href="sub/">`,
-      styled(open("after")),
-    ].join("");
-    const copy = parse(await prepare(html, context({}), { copyFiles }));
-    const files = (id: string, folder: string) =>
-      ["a", "b", "c", "d"].map((name) => `Saved/${folder}img/${id}${name}.png`);
-    assert.deepEqual(
-      [...new Set(copies)].sort(),
-      [...files("doc", ""), ...files("shadow", ""), ...files("after", "sub/")].sort(),
-    );
-    const data = "data:image/png;base64,AQ==";
-    assert.deepEqual(styles(copy).slice(0, 4), [
-      `b: image-set("${data}"`,
-      `b: url("${data}")`,
-      `b: url("${data}")`,
-      `b: url("${data}")`,
-    ]);
-  });
-
   it("finds the file of such a reference by name", async () => {
     const ctx: PageContext = {
       ...context({}),
@@ -3188,129 +2854,17 @@ describe("a string or url( left open at the end of a style attribute (#194)", ()
 });
 
 describe("what the frame's own parse of the copy makes of it (#148)", () => {
-  /** HTML as a frame with scripts on parses it: jsdom enables scripting only where scripts run. */
-  function parseWithScripts(html: string): Document {
-    return new JSDOM(html, { runScripts: "dangerously" }).window.document;
-  }
-
-  /** The page's copy for a frame with scripts on, its reads and copies, and what its parse makes of it. */
-  async function withScripts(html: string, files: Record<string, string> = {}) {
-    const ctx = context(files);
-    const copied: string[] = [];
-    const prepared = await preparePage(html, ctx, {
-      scripts: true,
-      copyFiles: {
-        size: () => 1,
-        async readBinary(path) {
-          copied.push(path);
-          return new Uint8Array([1]).buffer;
-        },
-      },
-    });
-    return {
-      ...prepared,
-      reads: ctx.reads,
-      copied: copied.sort(),
-      frame: parseWithScripts(prepared.html),
-    };
-  }
-
-  const texts = (doc: ParentNode) =>
-    [...doc.querySelectorAll("noscript")].map((element) => element.textContent);
-
-  it("keeps a <noscript>'s content the source's text with scripts on, and reads nothing for it", async () => {
+  it("prepares a <noscript>'s content as the rest of the page, as the frame shows it", async () => {
     // In a head, a parser without scripting ends the <noscript> at the <img>.
-    const head = `\n<link rel="stylesheet" title="A" href="a.css"><img id="h" src="h.png" alt="$& <b>&amp;">\n`;
-    const body = `<style>p { b: url(n.png) }</style><link rel="stylesheet" href="n.css"><img src="m.png"></p>`;
-    const shadow = `<img src="s.png">`;
     const html = [
-      `<!doctype html><html><head><noscript>${head}</noscript>`,
-      `<link rel="stylesheet" title="B" href="b.css"></head>`,
-      `<body><p>One<noscript class="x">${body}</noscript>two</p><noscript></noscript>`,
-      `<div><template shadowrootmode="open"><noscript>${shadow}</noscript></template></div>`,
-      `<table><tr><td>Cell</td></tr><NoScript>row</NOSCRIPT ></table><img src="shown.png"></body></html>`,
+      `<!doctype html><html><head><noscript><link rel="stylesheet" href="a.css"><img id="h" src="h.png"></noscript></head>`,
+      `<body><noscript class="x"><link rel="stylesheet" href="n.css"><img src="m.png"></noscript></body></html>`,
     ].join("");
-    const files = { "Saved/a.css": "a{}", "Saved/b.css": "b{}", "Saved/n.css": "n{}" };
-    const { frame, reads, copied } = await withScripts(html, files);
-    assert.deepEqual(
-      reads,
-      ["Saved/b.css"],
-      "B names the stylesheet set of a page with scripts on",
-    );
-    assert.deepEqual(copied, ["Saved/shown.png"]);
-    assert.deepEqual(texts(frame), [head, body, "", "row"]);
-    assert.deepEqual(texts(frame.querySelector("template")!.content), [shadow]);
-    assert.equal(frame.querySelector("#h"), null, "nothing moves out of the head's <noscript>");
-    assert.equal(frame.querySelector("p")?.textContent, `One${body}two`);
-    assert.ok(frame.querySelector("style")?.textContent.includes("b{}"));
-
-    // A frame with scripts off shows it, so it is prepared as the rest of the page.
-    const ctx = context(files);
-    const off = parse(await prepare(html, ctx));
+    const ctx = finding({ "Saved/a.css": "a{}", "Saved/n.css": "n{}" });
+    const copy = parse(await prepare(html, ctx));
     assert.deepEqual(ctx.reads, ["Saved/a.css", "Saved/n.css"]);
-    assert.equal(off.querySelector("noscript.x img")?.getAttribute("src"), "m.png");
-    assert.equal(off.querySelector("#h")?.parentElement?.localName, "body");
-  });
-
-  it("leaves a <noscript> that HTML reads as an element like any other so, with scripts on too", async () => {
-    const image = (name: string) => `<img src="${name}.png">`;
-    for (const [what, html, expected, copied] of [
-      [
-        "in SVG, whose <foreignObject> holds HTML again",
-        `<svg><noscript><image href="svg.png"/></noscript><foreignObject><noscript>${image("fo")}</noscript></foreignObject></svg><noscript>${image("html")}</noscript>`,
-        [image("fo"), image("html")],
-        ["svg"],
-      ],
-      [
-        "in comments, raw text, and attributes",
-        `<!-- <noscript> -->${image("one")}<textarea><noscript></textarea><p title="<noscript>">${image("two")}</p><script>"<noscript>"</script>${image("three")}`,
-        [],
-        ["one", "three", "two"],
-      ],
-    ] as const) {
-      const result = await withScripts(html);
-      const inHtml = [...result.frame.querySelectorAll("noscript")].filter(
-        (element) => element.namespaceURI === "http://www.w3.org/1999/xhtml",
-      );
-      // The frame reads the same text as it would in the page itself.
-      assert.deepEqual(
-        inHtml.map((element) => element.textContent),
-        texts(parseWithScripts(html)).filter((text) => text !== ""),
-        what,
-      );
-      assert.deepEqual(
-        result.copied,
-        copied.map((name) => `Saved/${name}.png`),
-        what,
-      );
-      for (const text of expected)
-        assert.ok(
-          inHtml.some((element) => element.textContent === text),
-          `${what}: ${text}`,
-        );
-    }
-  });
-
-  it("prepares as elements a <noscript> whose start the source's text only seems to have", async () => {
-    // HTML reads CDATA in SVG as text up to its end, which the source's
-    // tokenizer takes to end at the first ">". The text's "<noscript>" then
-    // seems to reach the real one's end tag.
-    const image = (name: string) => `<img src="${name}.png">`;
-    const cdata = "<svg><text><![CDATA[a > b <noscript> ]]></text></svg>";
-    const html = `${cdata}${image("between")}<noscript>${image("n")}</noscript>${image("after")}`;
-    const { frame, copied } = await withScripts(`<noscript>${image("first")}</noscript>${html}`);
-    assert.deepEqual(copied, ["Saved/after.png", "Saved/between.png", "Saved/n.png"]);
-    assert.deepEqual(texts(frame).slice(0, 1), [image("first")]);
-    assert.equal(frame.querySelector("text")?.textContent, "a > b <noscript> ");
-    assert.equal(frame.images.length, 2);
-  });
-
-  it("keeps a <noscript> that the end of the file leaves open, as a frame with scripts on reads it", async () => {
-    for (const rest of [`<img src="m.png"></body></html>`, "<p>text</noscript", "</noscripts>x"]) {
-      const { frame, copied } = await withScripts(`<p>One</p><noscript>${rest}`);
-      assert.deepEqual(texts(frame), [rest]);
-      assert.deepEqual(copied, []);
-    }
+    assert.equal(copy.querySelector("noscript.x img")?.getAttribute("src"), `${VAULT}Found/m.png`);
+    assert.equal(copy.querySelector("#h")?.parentElement?.localName, "body");
   });
 
   it("keeps the empty line that starts a <pre>, a <textarea>, or a <listing>", async () => {
@@ -3323,13 +2877,11 @@ describe("what the frame's own parse of the copy makes of it (#148)", () => {
       const html = `${tree}<div><template shadowrootmode="open">${tree}</template></div>`;
       const page = parse(html);
       const shown = [text(page, name), text(page.querySelector("template")!.content, name)];
-      for (const scripts of [false, true]) {
-        const copy = parse((await preparePage(html, context({}), { scripts })).html);
-        assert.deepEqual(
-          [text(copy, name), text(copy.querySelector("template")!.content, name)],
-          shown,
-        );
-      }
+      const copy = parse(await prepare(html, context({})));
+      assert.deepEqual(
+        [text(copy, name), text(copy.querySelector("template")!.content, name)],
+        shown,
+      );
     }
     // SVG has no such element, so the parser drops nothing after its tag.
     const svg = "<svg><textarea>\n\nx</textarea></svg>";
@@ -3478,15 +3030,7 @@ describe("stylesheet sets (#169)", () => {
     assert.deepEqual(await read(html), ["a1", "b2", "c1", "sb", "t1"]);
   });
 
-  it("keeps the others as the page has them, and copies nothing for them", async () => {
-    const copies: string[] = [];
-    const copyFiles: LocalFiles = {
-      size: () => 1,
-      async readBinary(path) {
-        copies.push(path);
-        return new Uint8Array([1]).buffer;
-      },
-    };
+  it("keeps the others as the page has them, and looks up nothing for them", async () => {
     const html = [
       `<style title="A">a { b: url(a.png) }</style>`,
       `<style title="B">c { d: url(b.png) }</style>`,
@@ -3494,8 +3038,9 @@ describe("stylesheet sets (#169)", () => {
       link("B", "b1"),
       alternate("B", "alt2"),
     ].join("");
-    const copy = parse(await prepare(html, context({ "Saved/b1.css": "g{}" }), { copyFiles }));
-    assert.deepEqual(copies.sort(), ["Saved/a.png", "Saved/c.png"]);
+    const ctx = finding({ "Saved/b1.css": "g{}" });
+    const copy = parse(await prepare(html, ctx));
+    assert.deepEqual(ctx.asked, ["Saved/a.png", "Saved/c.png"]);
     assert.equal(copy.querySelector('style[title="B"]')!.textContent, "c { d: url(b.png) }");
     assert.deepEqual(
       [...copy.querySelectorAll("link")].map((element) => element.outerHTML),
@@ -3535,6 +3080,28 @@ function context(
   };
 }
 
+/**
+ * A context in which no file but a stylesheet is where its reference leads, so
+ * that each is looked up by name, and found in `Found/`. `asked` has the paths
+ * that the references of the page and its stylesheets lead to, in order, which
+ * shows what preparing reads as a reference.
+ */
+function finding(
+  files: Record<string, string>,
+): PageContext & { reads: string[]; asked: string[] } {
+  const asked: string[] = [];
+  return {
+    ...context(files),
+    asked,
+    exists(path) {
+      if (/\.css$/i.test(path)) return true;
+      asked.push(path);
+      return false;
+    },
+    locate: (linktext) => `Found/${linktext}`,
+  };
+}
+
 async function prepare(html: string, ctx: PageContext, options?: PageOptions): Promise<string> {
   return (await preparePage(html, ctx, options)).html;
 }
@@ -3562,23 +3129,33 @@ describe("vaultPath", () => {
 });
 
 describe("pagePolicy", () => {
-  it("allows the vault and the web, and nothing else of Obsidian's", () => {
-    const policy = pagePolicy(VAULT);
-    for (const directive of ["img-src", "media-src", "font-src", "frame-src"]) {
-      assert.match(
-        policy,
-        new RegExp(
-          `${directive} ${VAULT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} https: http: data: blob:`,
-        ),
-      );
-    }
-    assert.match(policy, /object-src 'none'/);
-    assert.doesNotMatch(policy, /app:(?!\/\/vault-id\/home\/user\/My%20Vault\/)/);
+  const sources = (policy: string) =>
+    new Map(
+      policy.split("; ").map((directive) => {
+        const [name, ...values] = directive.split(" ");
+        return [name, values];
+      }),
+    );
+
+  it("loads from the vault and the page itself, and nothing from the web or elsewhere in Obsidian", () => {
+    assert.deepEqual(
+      sources(pagePolicy(VAULT)),
+      new Map([
+        ["default-src", [VAULT, "data:"]],
+        ["style-src", ["'unsafe-inline'"]],
+        ["script-src", ["'none'"]],
+        ["frame-src", ["data:"]],
+        ["object-src", ["'none'"]],
+      ]),
+    );
   });
 
   it("escapes characters in the vault's path that would end or split a source", () => {
     const policy = pagePolicy("app://vault-id/home/o'neil;notes,[1]/");
-    assert.match(policy, /img-src app:\/\/vault-id\/home\/o%27neil%3Bnotes%2C%5B1%5D\/ https:/);
+    assert.deepEqual(sources(policy).get("default-src"), [
+      "app://vault-id/home/o%27neil%3Bnotes%2C%5B1%5D/",
+      "data:",
+    ]);
   });
 });
 
@@ -3814,20 +3391,20 @@ describe("preparePage", () => {
   });
 
   it("prepares a page whose CSS escapes name no character, in each place it reads CSS", async () => {
-    const ctx: PageContext = { ...context({}), exists: () => false, locate: () => null };
-    const sized: string[] = [];
-    const copyFiles: LocalFiles = {
-      size(path) {
-        sized.push(path);
-        return null;
+    const asked: string[] = [];
+    const ctx: PageContext = {
+      ...context({}),
+      exists: (path) => {
+        asked.push(path);
+        return false;
       },
-      readBinary: async () => null,
+      locate: () => null,
     };
     const html = [
       `<style>@import "\\D800.css"; p { background: url(\\110000.png) }</style>`,
       `<p style="background: url('\\FFFFFF.png')">Text</p>`,
     ].join("");
-    const page = parse(await prepare(html, ctx, { copyFiles }));
+    const page = parse(await prepare(html, ctx));
     const [policy, base] = [...page.head.children];
     assert.equal(policy.getAttribute("content"), pagePolicy(VAULT));
     assert.equal(base.getAttribute("href"), ctx.pageUrl);
@@ -3836,7 +3413,7 @@ describe("preparePage", () => {
       page.querySelector("style")?.textContent,
       `@import url("${VAULT}Saved/%EF%BF%BD.css"); p { background: url(\\110000.png) }`,
     );
-    assert.deepEqual(sized, ["Saved/\uFFFD.png", "Saved/\uFFFD.png"]);
+    assert.deepEqual(asked, ["Saved/\uFFFD.css", "Saved/\uFFFD.png", "Saved/\uFFFD.png"]);
   });
 
   it("copies only CSS files, never another vault file that a page links as a stylesheet", async () => {
@@ -3888,7 +3465,7 @@ describe("preparePage", () => {
     assert.equal(page.querySelectorAll('meta[http-equiv="content-type"]').length, 1);
   });
 
-  it("declares the shadow roots in a page with scripts off open, also nested ones", async () => {
+  it("declares the page's shadow roots open, also nested ones", async () => {
     const html = [
       `<div><template shadowrootmode="closed"><a href="a.html">a</a>`,
       `<div><template shadowrootmode="Closed"><a href="b.html">b</a></template></div></template></div>`,
@@ -3910,30 +3487,19 @@ describe("preparePage", () => {
       visit(parse(output));
       return found;
     };
-    assert.deepEqual(modes(await prepare(html, context({}), { openShadowRoots: true })), [
-      "open",
-      "open",
-      "open",
-      "open",
-      "closed ",
-      null,
-      "open",
-      "closed",
-    ]);
-    // With scripts on, the page's own scripts may depend on them being closed.
     assert.deepEqual(modes(await prepare(html, context({}))), [
-      "closed",
-      "Closed",
-      "CLOSED",
+      "open",
+      "open",
+      "open",
       "open",
       "closed ",
       null,
-      "closed",
+      "open",
       "closed",
     ]);
   });
 
-  it("marks where each shadow root is declared in a page with scripts off (#124)", async () => {
+  it("marks where each shadow root is declared (#124)", async () => {
     const html = [
       `<div><p>light</p><template shadowrootmode="closed">`,
       `<span><template shadowrootmode="open"></template></span></template></div>`,
@@ -3955,15 +3521,13 @@ describe("preparePage", () => {
       visit(parse(output));
       return found;
     };
-    assert.deepEqual(marks(await prepare(html, context({}), { openShadowRoots: true })), [
+    assert.deepEqual(marks(await prepare(html, context({}))), [
       ["open", true],
       ["open", true],
       ["open", true],
       ["closed ", false],
       [null, false],
     ]);
-    // With scripts on, the page's scripts would see the comments.
-    assert.doesNotMatch(await prepare(html, context({})), new RegExp(SHADOW_ROOT_MARK));
   });
 
   it("changes a page's own comments with the mark's text, so that only marks have it (#124)", async () => {
@@ -3985,39 +3549,27 @@ describe("preparePage", () => {
       visit(parse(output));
       return found;
     };
-    assert.deepEqual(comments(await prepare(html, context({}), { openShadowRoots: true })), [
-      `${SHADOW_ROOT_MARK} `,
-      SHADOW_ROOT_MARK,
-      ` ${SHADOW_ROOT_MARK} `,
-      `${SHADOW_ROOT_MARK} `,
-    ]);
-    // With scripts on, nothing is marked, and the page's scripts may read its comments.
     assert.deepEqual(comments(await prepare(html, context({}))), [
+      `${SHADOW_ROOT_MARK} `,
       SHADOW_ROOT_MARK,
       ` ${SHADOW_ROOT_MARK} `,
-      SHADOW_ROOT_MARK,
+      `${SHADOW_ROOT_MARK} `,
     ]);
   });
 
-  it("makes the copy's root inert only when asked, and leaves a page's own inert root", async () => {
-    const asked = await preparePage("<p>x</p>", context({}), { inertUntilWatched: true });
-    assert.equal(asked.madeInert, true);
-    assert.equal(parse(asked.html).documentElement.getAttribute("inert"), "");
+  it("makes the copy's root inert, and leaves a page's own inert root", async () => {
+    const plain = await preparePage("<p>x</p>", context({}));
+    assert.equal(plain.madeInert, true);
+    assert.equal(parse(plain.html).documentElement.getAttribute("inert"), "");
 
-    const own = await preparePage(`<html inert><p>x</p>`, context({}), {
-      inertUntilWatched: true,
-    });
+    const own = await preparePage(`<html inert><p>x</p>`, context({}));
     assert.equal(own.madeInert, false, "the view must not make the page act");
     assert.equal(parse(own.html).documentElement.hasAttribute("inert"), true);
-
-    const unasked = await preparePage("<p>x</p>", context({}));
-    assert.equal(unasked.madeInert, false);
-    assert.equal(parse(unasked.html).documentElement.hasAttribute("inert"), false);
   });
 
   it("keeps the doctype, or its absence", async () => {
-    assert.match(await prepare("<!DOCTYPE html><p>x</p>", context({})), /^<!DOCTYPE html>\n<html>/);
-    assert.match(await prepare("<p>quirks</p>", context({})), /^<html>/);
+    assert.match(await prepare("<!DOCTYPE html><p>x</p>", context({})), /^<!DOCTYPE html>\n<html /);
+    assert.match(await prepare("<p>quirks</p>", context({})), /^<html /);
   });
 
   it("never runs or loads anything while preparing", async () => {
@@ -4173,14 +3725,13 @@ describe("preparePage", () => {
       );
     });
 
-    it("locates every URL of a srcset, also after one without a descriptor, and scripts", async () => {
-      const html = `<img srcset="card.png, sprites/025.png 2x"><script src="app.js"></script>`;
+    it("locates every URL of a srcset, also after one without a descriptor", async () => {
+      const html = `<img srcset="card.png, sprites/025.png 2x">`;
       const page = parse(await prepare(html, locating()));
       assert.equal(
         page.querySelector("img")?.getAttribute("srcset"),
         `${url("Shared/card.png")}, ${url("Assets/sprites/025.png")} 2x`,
       );
-      assert.equal(page.querySelector("script")?.getAttribute("src"), url("Shared/app.js"));
     });
 
     it("never copies a note that a stylesheet link finds by name", async () => {
@@ -4440,312 +3991,5 @@ describe("tooltips", () => {
         ["empty", null, null],
       ]);
     });
-  });
-});
-describe("copying local files (#11)", () => {
-  function localFiles(
-    files: Record<string, string>,
-    sizes: Record<string, number> = {},
-  ): LocalFiles & { reads: string[]; asked: string[] } {
-    const reads: string[] = [];
-    const asked: string[] = [];
-    return {
-      reads,
-      asked,
-      size: (path) => {
-        asked.push(path);
-        return sizes[path] ?? (path in files ? new TextEncoder().encode(files[path]).length : null);
-      },
-      async readBinary(path) {
-        reads.push(path);
-        return path in files ? new TextEncoder().encode(files[path]).buffer : null;
-      },
-    };
-  }
-
-  const data = (type: string, text: string): string => `data:${type};base64,${btoa(text)}`;
-
-  async function copied(
-    html: string,
-    files: Record<string, string>,
-    stylesheets: Record<string, string> = {},
-  ) {
-    const copy = localFiles(files);
-    const prepared = await preparePage(html, context(stylesheets), { copyFiles: copy });
-    return { page: parse(prepared.html), copy, prepared };
-  }
-
-  it("copies images, media, text tracks, and scripts as data: URLs of their types", async () => {
-    const files = {
-      "Saved/a.png": "A",
-      "Saved/b.webp": "B",
-      "Saved/clip.mp4": "M",
-      "Saved/poster.jpg": "P",
-      "Saved/song.mp3": "S",
-      "Saved/subs.vtt": "V",
-      "Saved/icons.svg": "<svg/>",
-      "Saved/app.mjs": "export {}",
-    };
-    const html = [
-      `<img src="a.png" srcset="a.png 1x, b.webp 2x, data:image/gif;base64,R0lG 3x">`,
-      `<video src="clip.mp4" poster="poster.jpg"><track src="subs.vtt"></video>`,
-      `<audio><source src="song.mp3"></audio>`,
-      `<svg><image href="icons.svg#home"></image></svg>`,
-      `<script type="module" src="app.mjs"></script>`,
-    ].join("");
-    const { page, prepared } = await copied(html, files);
-    const img = page.querySelector("img");
-    assert.equal(img?.getAttribute("src"), data("image/png", "A"));
-    assert.equal(
-      img?.getAttribute("srcset"),
-      `${data("image/png", "A")} 1x, ${data("image/webp", "B")} 2x, data:image/gif;base64,R0lG 3x`,
-    );
-    assert.equal(page.querySelector("video")?.getAttribute("src"), data("video/mp4", "M"));
-    assert.equal(page.querySelector("video")?.getAttribute("poster"), data("image/jpeg", "P"));
-    assert.equal(page.querySelector("track")?.getAttribute("src"), data("text/vtt", "V"));
-    assert.equal(page.querySelector("source")?.getAttribute("src"), data("audio/mpeg", "S"));
-    assert.equal(
-      page.querySelector("image")?.getAttribute("href"),
-      `${data("image/svg+xml", "<svg/>")}#home`,
-    );
-    const script = page.querySelector("script");
-    assert.equal(script?.getAttribute("src"), data("text/javascript", "export {}"));
-    assert.equal(script?.getAttribute("type"), "module");
-    assert.deepEqual(prepared.copiedFiles, { copied: 8, leftOut: 0 });
-  });
-
-  it("copies the images and fonts that CSS refers to, in copied stylesheets too", async () => {
-    const files = { "Saved/bg.png": "G", "Saved/fonts/x.woff2": "F" };
-    const html = [
-      `<link rel="stylesheet" href="site.css">`,
-      `<style>body { background: url("bg.png") }</style>`,
-      `<p style="background: url(bg.png)">x</p>`,
-    ].join("");
-    const { page, copy } = await copied(html, files, {
-      "Saved/site.css": "@font-face { src: url(fonts/x.woff2) }",
-    });
-    const styles = [...page.querySelectorAll("style")].map((style) => style.textContent);
-    assert.ok(styles.includes(`@font-face { src: url("${data("font/woff2", "F")}") }`));
-    assert.ok(styles.includes(`body { background: url("${data("image/png", "G")}") }`));
-    assert.equal(
-      page.querySelector("p")?.getAttribute("style"),
-      `background: url("${data("image/png", "G")}")`,
-    );
-    assert.deepEqual(
-      copy.reads.sort(),
-      ["Saved/bg.png", "Saved/fonts/x.woff2"],
-      "each file is read once",
-    );
-  });
-
-  it("copies no other kind of file, and nothing that is not a vault file", async () => {
-    const files = {
-      "Saved/notes.md": "Private text",
-      "Saved/data.json": "{}",
-      "Saved/a.png": "A",
-      "Saved/other.html": "<p>",
-    };
-    const html = [
-      `<img src="notes.md"><img src="data.json"><script src="notes.md"></script>`,
-      `<a href="a.png">link</a><iframe src="other.html"></iframe>`,
-      `<img src="https://example.com/a.png"><img src="../../../../outside.png"><img src="missing.png">`,
-    ].join("");
-    const { page, copy, prepared } = await copied(html, files);
-    assert.doesNotMatch(prepared.html, /;base64,/);
-    assert.equal(page.querySelector("a")?.getAttribute("href"), "a.png");
-    assert.deepEqual(copy.reads, []);
-    assert.deepEqual(prepared.copiedFiles, { copied: 0, leftOut: 0 });
-  });
-
-  it("leaves out files over the limits, and says how many", async () => {
-    // Within the page's limit, four files of 7 MB fit, a fifth does not, and a small one still does.
-    const names = ["huge", "a", "b", "c", "d", "e", "small"];
-    const files = Object.fromEntries(names.map((name) => [`Saved/${name}.png`, name]));
-    const sizes: Record<string, number> = {
-      "Saved/huge.png": COPY_FILE_LIMIT + 1,
-      "Saved/small.png": 1,
-    };
-    for (const name of ["a", "b", "c", "d", "e"]) sizes[`Saved/${name}.png`] = 7_000_000;
-    assert.ok(
-      4 * 7_000_000 <= COPY_PAGE_LIMIT &&
-        5 * 7_000_000 > COPY_PAGE_LIMIT &&
-        7_000_000 <= COPY_FILE_LIMIT,
-    );
-    const copy = localFiles(files, sizes);
-    const html = names.map((name) => `<img src="${name}.png">`).join("");
-    const prepared = await preparePage(html, context({}), { copyFiles: copy });
-    const sources = [...parse(prepared.html).images].map((image) => image.getAttribute("src"));
-    const copiedSource = (name: string) => data("image/png", name);
-    assert.deepEqual(sources, [
-      "huge.png",
-      ...["a", "b", "c", "d"].map(copiedSource),
-      "e.png",
-      copiedSource("small"),
-    ]);
-    assert.deepEqual(prepared.copiedFiles, { copied: 5, leftOut: 2 });
-    assert.deepEqual(copy.reads, [
-      "Saved/a.png",
-      "Saved/b.png",
-      "Saved/c.png",
-      "Saved/d.png",
-      "Saved/small.png",
-    ]);
-  });
-
-  it("gives scripts and fonts the page's limit before images", async () => {
-    const files = {
-      "Saved/app.js": "J",
-      "Saved/x.woff2": "F",
-      ...Object.fromEntries(["a", "b", "c", "d", "e"].map((name) => [`Saved/${name}.png`, name])),
-    };
-    const sizes: Record<string, number> = {};
-    for (const name of ["a", "b", "c", "d", "e"]) sizes[`Saved/${name}.png`] = 7_000_000;
-    const copy = localFiles(files, sizes);
-    const html = [
-      ...["a", "b", "c", "d", "e"].map((name) => `<img src="${name}.png">`),
-      `<script src="app.js"></script><style>@font-face { src: url(x.woff2) }</style>`,
-    ].join("");
-    const prepared = await preparePage(html, context({}), { copyFiles: copy });
-    const page = parse(prepared.html);
-    assert.equal(page.querySelector("script")?.getAttribute("src"), data("text/javascript", "J"));
-    assert.match(page.querySelector("style")?.textContent ?? "", /url\("data:font\/woff2;base64,/);
-    assert.deepEqual(
-      [...page.images].map((image) => image.getAttribute("src")?.startsWith("data:")),
-      [true, true, true, true, false],
-    );
-    assert.deepEqual(prepared.copiedFiles, { copied: 6, leftOut: 1 });
-  });
-
-  it("counts each reference against the page's limit, and reads each file once", async () => {
-    const copy = localFiles({ "Saved/sprite.png": "S" }, { "Saved/sprite.png": 7_000_000 });
-    const rules = Array.from(
-      { length: 6 },
-      (_, index) => `.icon${index} { background: url(sprite.png) }`,
-    ).join("\n");
-    const prepared = await preparePage(`<style>${rules}</style>`, context({}), { copyFiles: copy });
-    const css = parse(prepared.html).querySelector("style")?.textContent ?? "";
-    // Four copies of 7 MB fit in the page's 32 MB, a fifth does not.
-    assert.equal(css.split("data:image/png;base64,").length - 1, 4);
-    assert.equal(css.split("url(sprite.png)").length - 1, 2);
-    assert.deepEqual(copy.reads, ["Saved/sprite.png"]);
-    assert.deepEqual(prepared.copiedFiles, { copied: 1, leftOut: 1 });
-  });
-
-  it("copies every URL of a srcset, also after one without a descriptor", async () => {
-    const { page } = await copied(`<img srcset="a.png, b.png 2x">`, {
-      "Saved/a.png": "A",
-      "Saved/b.png": "B",
-    });
-    assert.equal(
-      page.querySelector("img")?.getAttribute("srcset"),
-      `${data("image/png", "A")}, ${data("image/png", "B")} 2x`,
-    );
-  });
-
-  it("leaves a reference as it is when its file cannot be read", async () => {
-    const copy: LocalFiles = { size: () => 1, readBinary: async () => null };
-    const prepared = await preparePage(`<img src="gone.png">`, context({}), { copyFiles: copy });
-    assert.equal(parse(prepared.html).querySelector("img")?.getAttribute("src"), "gone.png");
-    assert.deepEqual(prepared.copiedFiles, { copied: 0, leftOut: 0 });
-  });
-
-  it("leaves a reference as it is when reading its file fails", async () => {
-    const copy: LocalFiles = {
-      size: () => 1,
-      readBinary: () => Promise.reject(new Error("synthetic read failure")),
-    };
-    const html = `<img src="unreadable.png"><img src="unreadable.png">`;
-    const prepared = await preparePage(html, context({}), { copyFiles: copy });
-    const page = parse(prepared.html);
-    assert.deepEqual(
-      [...page.querySelectorAll("img")].map((image) => image.getAttribute("src")),
-      ["unreadable.png", "unreadable.png"],
-    );
-    assert.deepEqual(prepared.copiedFiles, { copied: 0, leftOut: 0 });
-  });
-
-  it("asks only for files of the copied types inside the vault, whatever a reference looks like", async () => {
-    const files = {
-      "Saved/notes.md": "Private text",
-      "Saved/x.png.md": "Private text",
-      "Saved/NOTES.MD": "Private text",
-    };
-    const html = [
-      `<img src="%2e%2e/%2e%2e/%2e%2e/%2e%2e/outside.png"><img src="..%2F..%2Fsecret.png"><img src="..\\..\\top.png">`,
-      `<img src="notes.md#.png"><img src="notes.md?x=.png"><img src="notes.md%23.png"><img src="x.png.md"><img src="NOTES.MD">`,
-      `<img src="app://vault-id/home/user/other.png"><img src="file:///etc/passwd.png"><script src="notes.md"></script>`,
-    ].join("");
-    const { copy, prepared } = await copied(html, files);
-    assert.doesNotMatch(prepared.html, /;base64,/);
-    assert.deepEqual(copy.reads, []);
-    for (const path of copy.asked) {
-      assert.match(path, /^Saved\/[^/]+\.png$/, `asked about ${path}`);
-    }
-
-    const elsewhere = localFiles({ "a.png": "A" });
-    const outside = await preparePage(
-      `<base href="app://vault-id/home/user/"><img src="a.png">`,
-      context({}),
-      { copyFiles: elsewhere },
-    );
-    assert.doesNotMatch(outside.html, /;base64,/);
-    assert.deepEqual(elsewhere.asked, [], "nothing outside the vault is asked about");
-  });
-
-  it("copies no file whose extension names a property of every object", async () => {
-    const files = { "Saved/x.constructor": "C", "Saved/x.__proto__": "P", "Saved/x.png": "A" };
-    const html = `<img src="x.constructor"><img src="x.__proto__"><img src="x.png">`;
-    const { page, copy, prepared } = await copied(html, files);
-    assert.deepEqual(
-      [...page.images].map((image) => image.getAttribute("src")),
-      ["x.constructor", "x.__proto__", data("image/png", "A")],
-    );
-    assert.deepEqual(copy.reads, ["Saved/x.png"]);
-    assert.deepEqual(prepared.copiedFiles, { copied: 1, leftOut: 0 });
-  });
-
-  it("copies the files that shadow roots and templates name, within the page's limits (#124)", async () => {
-    const files = {
-      "Saved/a.png": "A",
-      "Saved/b.png": "B",
-      "Saved/x.woff2": "F",
-      "Saved/notes.md": "Private text",
-    };
-    const copy = localFiles(files, { "Saved/b.png": 7_000_000 });
-    const html = [
-      `<img src="a.png">`,
-      `<div><template shadowrootmode="closed"><img src="a.png"><img src="notes.md">`,
-      `<style>@font-face { src: url(x.woff2) }</style>`,
-      `<div><template shadowrootmode="open">${`<img src="b.png">`.repeat(5)}</template></div>`,
-      `</template></div>`,
-    ].join("");
-    const prepared = await preparePage(html, context({}), { copyFiles: copy });
-    const page = parse(prepared.html);
-    const outer = page.querySelector("template")?.content;
-    const inner = outer?.querySelector("template")?.content;
-    assert.equal(page.querySelector("img")?.getAttribute("src"), data("image/png", "A"));
-    assert.deepEqual(
-      [...(outer?.querySelectorAll("img") ?? [])].map((image) => image.getAttribute("src")),
-      [data("image/png", "A"), "notes.md"],
-    );
-    assert.equal(
-      outer?.querySelector("style")?.textContent,
-      `@font-face { src: url("${data("font/woff2", "F")}") }`,
-    );
-    // Four copies of 7 MB fit in the page's 32 MB, a fifth does not.
-    assert.deepEqual(
-      [...(inner?.querySelectorAll("img") ?? [])].map((image) =>
-        image.getAttribute("src")?.startsWith("data:"),
-      ),
-      [true, true, true, true, false],
-    );
-    assert.deepEqual(prepared.copiedFiles, { copied: 3, leftOut: 1 });
-    assert.deepEqual(copy.reads.sort(), ["Saved/a.png", "Saved/b.png", "Saved/x.woff2"]);
-  });
-
-  it("copies nothing unless asked", async () => {
-    const prepared = await preparePage(`<img src="a.png">`, context({}));
-    assert.equal(prepared.copiedFiles, undefined);
-    assert.equal(parse(prepared.html).querySelector("img")?.getAttribute("src"), "a.png");
   });
 });

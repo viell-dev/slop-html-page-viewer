@@ -109,7 +109,7 @@ async function closeFind(): Promise<void> {
 }
 
 describe("Finding text in Obsidian", function () {
-  // Each test starts with the find bar closed, in the rendered view, with scripts off.
+  // Each test starts with the find bar closed, in the rendered view.
   afterEach(async function () {
     await browser.execute((active) => {
       const input = document.querySelector<HTMLInputElement>(
@@ -122,7 +122,6 @@ describe("Finding text in Obsidian", function () {
         ),
       ];
       buttons.find((button) => button.textContent === "Rendered")?.click();
-      buttons.find((button) => button.textContent === "Scripts ON")?.click();
     }, ACTIVE);
   });
 
@@ -450,14 +449,5 @@ describe("Finding text in Obsidian", function () {
     await closeFind();
     expect(await highlighted("html-page-viewer-match", false)).toBe(0);
     await clickToolbarButton("Rendered");
-  });
-
-  it("finds only in the source view while scripts are on", async function () {
-    await openInActiveTab("Saved/Example article.html");
-    await clickToolbarButton("Scripts OFF");
-    await browser.$(`${ACTIVE} button[aria-label="Find in page"]`).click();
-    expect(await findCount()).toBe("Find works in the source view while scripts are on.");
-    await closeFind();
-    await clickToolbarButton("Scripts ON");
   });
 });

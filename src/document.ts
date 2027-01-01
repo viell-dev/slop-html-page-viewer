@@ -7,11 +7,8 @@
 // stylesheet the page links from the vault is copied into a <style> element,
 // with its own references made absolute. A <base> at the page's folder lets
 // every other reference resolve as it would from the file, and a policy of the
-// copy's own keeps Obsidian's resource URLs inside the vault.
-//
-// With scripts on, the page has an opaque origin, which Obsidian serves no
-// vault files to. When the settings ask for it, the page's local images,
-// media, fonts, and scripts are then copied into it as data: URLs (#11).
+// copy's own keeps Obsidian's resource URLs inside the vault and loads nothing
+// from the web.
 
 import {
   cssDeclarationsEnd,
@@ -27,7 +24,6 @@ import {
   type ImportStop,
 } from "./css";
 import { READING_STYLE_ID } from "./reading";
-import { noscriptContents } from "./source";
 import { finish, type Steps, Turns } from "./turns";
 
 /** What the view knows about the page and its vault. */
@@ -123,9 +119,7 @@ export const DISCARD_LIMIT = 2 * STYLESHEET_TEXT_LIMIT;
 
 /**
  * Whether a vault file is a stylesheet, by its extension; the copy includes
- * no other file that a page names as one. With scripts on, the page's scripts
- * can read the copy's stylesheets, so a page that named a note as one would
- * let them read the note.
+ * no other file that a page names as one.
  */
 function isStylesheetFile(path: string): boolean {
   return /\.css$/i.test(path);
@@ -642,18 +636,19 @@ function vaultSource(vaultUrl: string): string {
 
 /**
  * The copy's own policy. Browsers enforce it together with Obsidian's, so it
- * can only restrict further: Obsidian's resource URLs load only from inside
- * the vault, while web and inline resources load as before.
+ * can only restrict further. The page's images, media, and fonts load from
+ * inside the vault or from the page itself, as `data:` URLs, and nothing loads
+ * from the web (#252). An `<iframe>` shows only a document that the page itself
+ * holds, as a `data:` URL or in `srcdoc`, which inherits this policy; another
+ * HTML file of the vault would be a document without it. The sandbox already
+ * runs no scripts, and this refuses them too.
  */
 export function pagePolicy(vaultUrl: string): string {
-  const vault = vaultSource(vaultUrl);
-  const web = "https: http: data: blob:";
   return [
-    `default-src ${vault} ${web} 'unsafe-inline' 'unsafe-eval'`,
-    `img-src ${vault} ${web}`,
-    `media-src ${vault} ${web}`,
-    `font-src ${vault} ${web}`,
-    `frame-src ${vault} ${web}`,
+    `default-src ${vaultSource(vaultUrl)} data:`,
+    "style-src 'unsafe-inline'",
+    "script-src 'none'",
+    "frame-src data:",
     "object-src 'none'",
   ].join("; ");
 }
@@ -842,8 +837,8 @@ interface UrlAttributes {
 
 /**
  * `UrlAttributes` of these names, by the namespace and the local name of the
- * elements that have them: an HTML `<script>` names its file with `src`, and
- * an SVG one with `href`. The elements are found by walking the tree, which
+ * elements that have them: an SVG `<video>` is an unknown element, which loads
+ * nothing. The elements are found by walking the tree, which
  * in jsdom took a fifth of the time of a selector of their names on a page
  * of 100,000 table cells and 50,000 images, and matches an SVG name such as
  * `feImage` in its case. A page names its elements, so they are looked up in
@@ -883,7 +878,11 @@ const BACKGROUND_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = Objec
   ]),
 );
 
-/** Attributes holding a URL of a resource the page loads. */
+/**
+ * Attributes holding a URL of a resource the page loads. Scripts, and the
+ * files that `<iframe>`, `<embed>`, and `<object>` name, never load in the copy
+ * (`pagePolicy`), so theirs stay as written.
+ */
 const RESOURCE_ATTRIBUTES = urlAttributes({
   [HTML_NAMESPACE]: {
     img: ["src", "srcset"],
@@ -892,17 +891,12 @@ const RESOURCE_ATTRIBUTES = urlAttributes({
     audio: ["src"],
     track: ["src"],
     input: ["src"],
-    embed: ["src"],
-    object: ["data"],
-    iframe: ["src"],
-    script: ["src"],
     ...BACKGROUND_ATTRIBUTES,
   },
   [SVG_NAMESPACE]: {
     image: ["href", "xlink:href"],
     use: ["href", "xlink:href"],
     feImage: ["href", "xlink:href"],
-    script: ["href", "xlink:href"],
   },
 });
 
@@ -1091,19 +1085,17 @@ function* addTooltips(
  * page's address (`parsedBases`), as Chromium resolves them (#187).
  *
  * In Obsidian 1.5.3 and 1.15.1, Chromium resolves the URL of an image, a
- * picture's source, a frame, a script, also an SVG one, an SVG `<use>`, and
- * an SVG `<feImage>` as it parses the element, so always before a later
- * `<base>`. It resolves those of image inputs, posters, `background`
- * attributes, media and their sources, text tracks, SVG `<image>`, `<embed>`,
- * and `<object>` later, when it lays the element out or starts to load it:
- * against the page's address where the parser waits for a script, or reads
- * on in a longer page, before it reaches the `<base>`, but against the
+ * picture's source, an SVG `<use>`, and an SVG `<feImage>` as it parses the
+ * element, so always before a later `<base>`. It resolves those of image
+ * inputs, posters, `background` attributes, media and their sources, text
+ * tracks, and SVG `<image>` later, when it lays the element out or starts to
+ * load it: against the page's address where the parser waits for a script, or
+ * reads on in a longer page, before it reaches the `<base>`, but against the
  * `<base>` in a short page that it reads in one go (TESTING.md's limits). The
  * copy takes the page's address for both. So for such a short page it shows
  * the second kind from the page's folder, where Chromium shows them from the
- * `<base>`'s, as the copy's `<base>` alone did. Its policy refuses `<embed>`
- * and `<object>` anyway (`pagePolicy`). The `style` attributes are prepared
- * with the stylesheets (`prepareStyleAttributes`).
+ * `<base>`'s, as the copy's `<base>` alone did. The `style` attributes are
+ * prepared with the stylesheets (`prepareStyleAttributes`).
  *
  * What this adds to the attributes counts toward the text limit (#184). One
  * that would pass it stays as written, so that the copy's `<base>` resolves
@@ -1667,7 +1659,7 @@ function asciiLowercase(text: string): string {
  * Whether a `<style>` element's `type` names CSS, which Chromium applies:
  * absent or empty, or exactly `text/css` in any ASCII case, without
  * parameters or spaces around it (#147). Other types keep a stylesheet
- * language or a template in the page, which the page's scripts may read.
+ * language or a template in the page.
  *
  * Chromium 150 (Obsidian 1.15.1) reads an SVG `<style>`'s type as an HTML
  * one's, but Chromium 114 (Obsidian 1.5.3) applies an SVG one only with a
@@ -1879,10 +1871,9 @@ function isCssLink(link: Element): boolean {
  * theirs, which loads nothing. An HTML `<style>` put in its place would be
  * parsed as theirs when the copy is parsed again, with its text read as
  * markup. A `disabled` link, or one of another type (`isCssLink`), loads
- * nothing either, and stays as the page has it. A script that enables a
- * disabled link later cannot load it in the frame, as Obsidian's policy
- * allows only inline styles there. Whether an `alternate stylesheet` link
- * applies depends on its title (`inStylesheetSet`).
+ * nothing either, and stays as the page has it. Whether an
+ * `alternate stylesheet` link applies depends on its title
+ * (`inStylesheetSet`).
  */
 function isStylesheetLink(element: Element): element is HTMLLinkElement {
   return (
@@ -1897,9 +1888,7 @@ function isStylesheetLink(element: Element): element is HTMLLinkElement {
 /**
  * The stylesheet links that Chromium applies (`isStylesheetLink`), in a
  * document only those of the stylesheet set that applies (`inStylesheetSet`).
- * The others stay as the page has them, and are not read: a script that
- * switches to their set with scripts on gets no stylesheet, as Obsidian's
- * policy refuses a link.
+ * The others stay as the page has them, and are not read.
  */
 function stylesheetLinks(root: ParentNode, preferred: StylesheetSet): HTMLLinkElement[] {
   return [...root.querySelectorAll("link")].filter(
@@ -1951,8 +1940,7 @@ async function inlineStylesheets(
   for (const style of originalStyles) {
     const own = styleText(style);
     // Closed as a stylesheet file is, so that its last import and URL read as
-    // CSS reads them there. The copy keeps the closed text, which the copying
-    // of files then reads as well.
+    // CSS reads them there. The copy keeps the closed text.
     const { text: css, tokens } = await turns.run(closedSheet(own));
     // Its own text is the page's, which the text limit does not count. Where
     // the copy's <base> resolves it as the page does, its URLs keep their
@@ -2038,381 +2026,9 @@ function styleFor(
   return style;
 }
 
-/** How the view reads the vault's files to copy them into a page (#11). */
-export interface LocalFiles {
-  /** A vault file's size in bytes, or null if there is no file at the path. */
-  size(path: string): number | null;
-  /**
-   * A vault file's bytes, or null if there is no file at the path. A file
-   * whose read fails is left out, as one that is missing.
-   */
-  readBinary(path: string): Promise<ArrayBuffer | null>;
-}
-
-/**
- * The types of the vault files that are copied into a page, by extension:
- * images, audio, video, text tracks, fonts, and scripts. The page's scripts
- * can read every file copied into it, so notes and other documents never are.
- */
-const COPIED_TYPES: Readonly<Record<string, string>> = {
-  apng: "image/apng",
-  avif: "image/avif",
-  bmp: "image/bmp",
-  gif: "image/gif",
-  ico: "image/x-icon",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  png: "image/png",
-  svg: "image/svg+xml",
-  webp: "image/webp",
-  aac: "audio/aac",
-  flac: "audio/flac",
-  m4a: "audio/mp4",
-  mp3: "audio/mpeg",
-  oga: "audio/ogg",
-  ogg: "audio/ogg",
-  opus: "audio/ogg",
-  wav: "audio/wav",
-  m4v: "video/mp4",
-  mp4: "video/mp4",
-  ogv: "video/ogg",
-  webm: "video/webm",
-  vtt: "text/vtt",
-  otf: "font/otf",
-  ttf: "font/ttf",
-  woff: "font/woff",
-  woff2: "font/woff2",
-  js: "text/javascript",
-  mjs: "text/javascript",
-};
-
-/** The largest file copied into a page, and the most that a page gets in all, in bytes. */
-export const COPY_FILE_LIMIT = 8_000_000;
-export const COPY_PAGE_LIMIT = 32_000_000;
-
-/**
- * Attributes holding the URL of a file that is copied into a page. Chromium
- * 150, in Obsidian 1.15.1, refuses a `data:` URL in an SVG `<use>`, so its
- * file is not copied (#196).
- */
-const COPIED_ATTRIBUTES = urlAttributes({
-  [HTML_NAMESPACE]: {
-    img: ["src", "srcset"],
-    source: ["src", "srcset"],
-    video: ["src", "poster"],
-    audio: ["src"],
-    track: ["src"],
-    input: ["src"],
-    script: ["src"],
-    ...BACKGROUND_ATTRIBUTES,
-  },
-  [SVG_NAMESPACE]: {
-    image: ["href", "xlink:href"],
-    feImage: ["href", "xlink:href"],
-    script: ["href", "xlink:href"],
-  },
-});
-
-/** What copying a page's local files did. */
-export interface CopiedFiles {
-  /** How many vault files were copied into the page. */
-  readonly copied: number;
-  /** How many were left out, in some places or all, because of the size limits. */
-  readonly leftOut: number;
-}
-
-/**
- * The order in which kinds of files get the page's limit: scripts and fonts,
- * which are small and which the page needs to work and to read as intended,
- * before images, and audio and video last.
- */
-function copyRank(type: string): number {
-  if (type === "text/javascript") return 0;
-  if (type.startsWith("font/")) return 1;
-  if (type === "text/vtt") return 2;
-  if (type.startsWith("image/")) return 3;
-  return 4;
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  // String.fromCharCode takes its arguments on the stack, so in chunks.
-  for (let start = 0; start < bytes.length; start += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
-  }
-  return btoa(binary);
-}
-
-/** A reference's absolute URL in, and the URL to put in its place out, or null to leave it. */
-type Visit = (url: string) => Promise<string | null>;
-
-/**
- * Turns references to vault files into `data:` URLs, which a frame with an
- * opaque origin loads (measured in #11). A first pass notes every reference;
- * the plan then gives the limits to them by kind and in document order, and
- * the second pass copies what the plan allows. Each reference counts against
- * the page's limit, as each holds its own copy, but each file is read once.
- */
-class FileCopier {
-  private readonly noted: { path: string; size: number; rank: number }[] = [];
-  /** How many references to each file the plan allows, and how many the second pass used. */
-  private readonly allowed = new Map<string, number>();
-  private readonly used = new Map<string, number>();
-  private readonly reads = new Map<string, Promise<string | null>>();
-  private readonly copiedPaths = new Set<string>();
-  private readonly leftOutPaths = new Set<string>();
-
-  constructor(
-    private readonly files: LocalFiles,
-    private readonly vaultUrl: string,
-  ) {}
-
-  /**
-   * The vault path and type of a URL's file, if it is one that is copied: by
-   * its extension, among the types' own names only, so that a file named
-   * `x.constructor` names no type (#200).
-   */
-  private target(url: string): { path: string; type: string } | null {
-    const path = vaultPath(url, this.vaultUrl);
-    if (path === null) return null;
-    const dot = path.lastIndexOf(".");
-    const extension = dot === -1 ? "" : path.slice(dot + 1).toLowerCase();
-    const type = Object.hasOwn(COPIED_TYPES, extension) ? COPIED_TYPES[extension] : undefined;
-    return type === undefined ? null : { path, type };
-  }
-
-  /** The first pass: notes a reference and leaves it as it is. */
-  // eslint-disable-next-line @typescript-eslint/require-await -- a Visit returns a promise
-  readonly note: Visit = async (url) => {
-    const target = this.target(url);
-    const size = target === null ? null : this.files.size(target.path);
-    if (target !== null && size !== null)
-      this.noted.push({ path: target.path, size, rank: copyRank(target.type) });
-    return null;
-  };
-
-  /** Decides which noted references are copied, within the limits. */
-  plan(): void {
-    let total = 0;
-    // Sorting is stable, so references of one kind keep document order.
-    for (const { path, size } of [...this.noted].sort((a, b) => a.rank - b.rank)) {
-      if (size > COPY_FILE_LIMIT || total + size > COPY_PAGE_LIMIT) {
-        this.leftOutPaths.add(path);
-        continue;
-      }
-      total += size;
-      this.allowed.set(path, (this.allowed.get(path) ?? 0) + 1);
-    }
-  }
-
-  /** The second pass: the `data:` URL for a reference the plan allows, keeping its fragment. */
-  readonly copy: Visit = async (url) => {
-    const target = this.target(url);
-    if (target === null) return null;
-    const used = this.used.get(target.path) ?? 0;
-    if (used >= (this.allowed.get(target.path) ?? 0)) return null;
-    this.used.set(target.path, used + 1);
-    let data = this.reads.get(target.path);
-    if (data === undefined) {
-      data = this.read(target.path, target.type);
-      this.reads.set(target.path, data);
-    }
-    const copied = await data;
-    if (copied === null) return null;
-    this.copiedPaths.add(target.path);
-    const hash = url.indexOf("#");
-    return hash === -1 ? copied : copied + url.slice(hash);
-  };
-
-  private async read(path: string, type: string): Promise<string | null> {
-    let bytes: ArrayBuffer | null;
-    try {
-      bytes = await this.files.readBinary(path);
-    } catch {
-      // As when the file went away after the first pass saw it.
-      return null;
-    }
-    return bytes === null ? null : `data:${type};base64,${base64(new Uint8Array(bytes))}`;
-  }
-
-  get result(): CopiedFiles {
-    return { copied: this.copiedPaths.size, leftOut: this.leftOutPaths.size };
-  }
-}
-
-/**
- * Visits the references in CSS, given the tokens that name resources
- * (`cssReferences`), putting what `visit` returns in their place.
- */
-async function visitCssUrls(
-  css: string,
-  baseUrl: string,
-  visit: Visit,
-  turns: Turns,
-  references: readonly CssToken[],
-): Promise<string> {
-  let result = "";
-  let cursor = 0;
-  for (const match of references) {
-    await turns.step(RESOLVING);
-    const written = css.slice(match.start, match.end);
-    const reference = match.value;
-    const absolute =
-      reference === "" || reference.startsWith("#") ? null : resolve(reference, baseUrl);
-    const replaced = absolute === null ? null : await visit(absolute);
-    result +=
-      css.slice(cursor, match.start) +
-      (replaced === null ? written : referenceText(match, replaced));
-    cursor = match.end;
-  }
-  return result + css.slice(cursor);
-}
-
-/** Visits each URL of a `srcset`, keeping its descriptors. */
-async function visitSrcset(
-  srcset: string,
-  baseUrl: string,
-  visit: Visit,
-  turns: Turns,
-): Promise<string> {
-  let result = "";
-  let cursor = 0;
-  for (const match of srcset.matchAll(SRCSET_URL)) {
-    await turns.step(RESOLVING);
-    const [whole, comma, space, url] = match;
-    const absolute = resolve(url, baseUrl);
-    const replaced = absolute === null ? null : await visit(absolute);
-    result +=
-      srcset.slice(cursor, match.index) +
-      (replaced === null ? whole : `${comma}${space}${replaced}`);
-    cursor = match.index + whole.length;
-  }
-  return result + srcset.slice(cursor);
-}
-
-/**
- * The references that copying files finds (`cssReferences`) in each text of
- * a `<style>`, which preparing has closed, and of a `style` attribute, read
- * closed (`declarationTokens`), which the first pass keeps for the second.
- */
-interface ReferenceScans {
-  readonly sheets: Map<string, readonly CssToken[]>;
-  readonly declarations: Map<string, readonly CssToken[]>;
-}
-
-/**
- * Visits the references to files that a page's images, media, fonts, and
- * scripts load, in document order: their attributes, then `<style>` elements
- * and `style` attributes, which resolve against their own base
- * (`PageRoot.parsedBase`), of the `<style>` elements that apply only. The
- * attributes resolve against the copy's `<base>`: preparing made absolute
- * those that resolve otherwise before a later `<base>` (`prepareReferences`).
- * A reference that `visit` gives a URL for gets it.
- */
-async function visitFileReferences(
-  { node: root, parsedBase, preferred }: PageRoot,
-  baseUrl: string,
-  visit: Visit,
-  turns: Turns,
-  scans: ReferenceScans,
-): Promise<void> {
-  // Both passes visit the same references, and only those are kept between
-  // them: a whole scan holds an object for every few bytes of CSS.
-  const urls = async (css: string, declarations: boolean): Promise<readonly CssToken[]> => {
-    const kept = declarations ? scans.declarations : scans.sheets;
-    let found = kept.get(css);
-    if (!found) {
-      const tokens = declarations ? declarationTokens(css) : await turns.run(scanTokens(css));
-      found = await turns.run(scanReferences(tokens));
-      kept.set(css, found);
-    }
-    return found;
-  };
-  for (const [element, names] of COPIED_ATTRIBUTES.elements(root)) {
-    await turns.step(RESOLVING);
-    for (const name of names) {
-      const value = element.getAttribute(name);
-      if (value === null) continue;
-      const reference = stripSpaces(value);
-      if (reference === "") continue;
-      if (name === "srcset") {
-        const replaced = await visitSrcset(value, baseUrl, visit, turns);
-        if (replaced !== value) element.setAttribute(name, replaced);
-        continue;
-      }
-      const absolute = resolve(reference, baseUrl);
-      const replaced = absolute === null ? null : await visit(absolute);
-      if (replaced !== null) element.setAttribute(name, replaced);
-    }
-  }
-  for (const style of styleElements(root, preferred)) {
-    const css = styleText(style);
-    const references = await urls(css, false);
-    const replaced = await visitCssUrls(css, parsedBase(style), visit, turns, references);
-    if (replaced !== css) setStyleText(style, replaced);
-  }
-  for (const element of root.querySelectorAll("[style]")) {
-    await turns.step(RESOLVING);
-    const css = element.getAttribute("style") ?? "";
-    const references = await urls(css, true);
-    const replaced = await visitCssUrls(css, parsedBase(element), visit, turns, references);
-    if (replaced !== css) element.setAttribute("style", replaced);
-  }
-}
-
-/**
- * Copies the vault files that a page's images, media, fonts, and scripts
- * refer to into the page as `data:` URLs, for a page with scripts on, which
- * cannot load them otherwise. Other references stay as they are. The roots
- * share the page's limits, in their order: the document, then the content of
- * each template.
- */
-async function copyReferencedFiles(
-  roots: readonly PageRoot[],
-  baseUrl: string,
-  files: LocalFiles,
-  vaultUrl: string,
-  turns: Turns,
-): Promise<CopiedFiles> {
-  const copier = new FileCopier(files, vaultUrl);
-  const scans: ReferenceScans = { sheets: new Map(), declarations: new Map() };
-  for (const root of roots) await visitFileReferences(root, baseUrl, copier.note, turns, scans);
-  copier.plan();
-  for (const root of roots) await visitFileReferences(root, baseUrl, copier.copy, turns, scans);
-  return copier.result;
-}
-
 export interface PageOptions {
   /** A stylesheet for pages without styles of their own (see reading.ts). */
   readonly readingStyle?: string;
-  /**
-   * Copies the page's local images, media, fonts, and scripts into it, for a
-   * page with scripts on (#11).
-   */
-  readonly copyFiles?: LocalFiles;
-  /**
-   * Whether the frame runs scripts: its parser then reads the content of a
-   * `<noscript>` as text (`parsePage`).
-   */
-  readonly scripts?: boolean;
-  /**
-   * Declares the page's shadow roots open, so that the view's link listeners
-   * see the links inside them, and marks where each is declared, so that the
-   * split view finds its source lines (`SHADOW_ROOT_MARK`), for a page with
-   * scripts off, which has no scripts that could tell the difference.
-   */
-  readonly openShadowRoots?: boolean;
-  /**
-   * Makes the page inert until the view, having added its link listeners,
-   * removes the attribute from its root, for a page with scripts off. Each
-   * document that the frame shows starts from the copy, and the frame loads
-   * the copy again whenever Obsidian moves the tab to another tab group or
-   * window; until the view finds the new document, an inert page cannot be
-   * clicked, focused, or reached with keys. On Chromium 135 to 141 a page's
-   * own CSS can override `inert` (#127), so this is a backstop, not the
-   * protection: the view watches each new document as soon as it exists.
-   */
-  readonly inertUntilWatched?: boolean;
   /**
    * Whether the copy is no longer wanted, as when its view has closed:
    * preparing it then ends with a `StoppedError`, at its next turn or before
@@ -2426,8 +2042,6 @@ export interface PreparedPage {
   readonly html: string;
   /** Whether the page has styles of its own, which the reading style leaves alone. */
   readonly ownStyles: boolean;
-  /** What copying the page's local files did, when the options asked for it. */
-  readonly copiedFiles?: CopiedFiles;
   /**
    * Whether preparing made the copy's root inert, which the view then removes.
    * A page whose root is inert itself stays as it is.
@@ -2529,78 +2143,6 @@ function keepFirstLineFeeds(root: ParentNode): void {
 }
 
 /**
- * Which of the comments that `parsePage` puts in a page are the only child of
- * an HTML `<noscript>`, by their numbers.
- */
-function placedComments(doc: Document, key: string): Set<number> {
-  const placed = new Set<number>();
-  for (const root of [doc, ...templates(doc).map(({ content }) => content)]) {
-    const comments = (root.ownerDocument ?? doc).createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-    for (let node = comments.nextNode(); node !== null; node = comments.nextNode()) {
-      const { data, parentElement: parent } = node as Comment;
-      if (
-        data.startsWith(`${key} `) &&
-        parent?.localName === "noscript" &&
-        parent.namespaceURI === HTML_NAMESPACE &&
-        parent.childNodes.length === 1
-      )
-        placed.add(Number(data.slice(key.length + 1)));
-    }
-  }
-  return placed;
-}
-
-/**
- * A page's tree as its frame builds it, with what puts back the text that the
- * tree leaves out. `DOMParser` parses with scripting disabled, as a frame with
- * scripts off does: a `<noscript>` holds elements, and one in a `<head>` ends
- * at the first that it may not hold. A frame with scripts on reads its content
- * as text, which loads and applies nothing (#148). So for such a frame, a
- * comment stands for each content while the page is parsed, prepared, and
- * serialized, and `restore` puts the source's text in its place in the copy.
- *
- * The contents are found in the source (`noscriptContents`), before the page's
- * tree is known. A comment that is then not the only child of an HTML
- * `<noscript>`, as in SVG, where one is an element like any other, stands for
- * markup that the frame reads as such. So the page is parsed again with that
- * content as written, and, if another comment is misplaced then, with all of
- * them, so that a page is parsed at most three times. A `<noscript>` inside
- * content that is put back so, or that the source does not show as one, as in
- * an SVG `<title>`, is prepared as with scripts off.
- */
-function parsePage(
-  html: string,
-  scripts: boolean,
-): { doc: Document; restore: (copy: string) => string } {
-  const parse = (text: string) => new DOMParser().parseFromString(text, "text/html");
-  // Random, so that nothing else in the copy can hold a comment like these.
-  const key = window.crypto.randomUUID();
-  let contents = scripts && /<noscript/i.test(html) ? noscriptContents(html) : [];
-  for (let attempt = 0; contents.length > 0; attempt++) {
-    let text = "";
-    let cursor = 0;
-    for (const [index, { start, end }] of contents.entries()) {
-      text += `${html.slice(cursor, start)}<!--${key} ${index}-->`;
-      cursor = end;
-    }
-    const doc = parse(text + html.slice(cursor));
-    const placed = placedComments(doc, key);
-    if (placed.size === contents.length) {
-      const taken = contents;
-      const comment = new RegExp(`<!--${key} (\\d+)-->`, "g");
-      const restore = (copy: string) =>
-        copy.replace(comment, (_, index: string) => {
-          const { start, end } = taken[Number(index)];
-          return html.slice(start, end);
-        });
-      return { doc, restore };
-    }
-    contents = attempt === 0 ? contents.filter((_, index) => placed.has(index)) : [];
-  }
-  return { doc: parse(html), restore: (copy) => copy };
-}
-
-/**
  * Whether a page has a stylesheet of its own that Chromium applies: a <style>
  * or a stylesheet link, as preparation finds them, of the stylesheet set that
  * applies (`preferredSet`). A page whose only ones do not apply shows as it
@@ -2640,7 +2182,7 @@ export async function preparePage(
   options: PageOptions = {},
 ): Promise<PreparedPage> {
   const turns = new Turns(options.stopped);
-  const { doc, restore } = parsePage(html, options.scripts === true);
+  const doc = new DOMParser().parseFromString(html, "text/html");
   const { doctype, documentElement: root, head } = doc;
   // The page's tree is prepared outside its document. In one, also in one
   // that nothing shows, Chromium parses the stylesheet of a <style> that is
@@ -2674,19 +2216,13 @@ export async function preparePage(
   for (const { content } of found)
     if (content.firstElementChild !== null)
       roots.push({ node: content, parsedBase, preferred: EVERY_SET });
-  // The roots share the page's stylesheet limits, in their order, as they
-  // share its copy limits.
+  // The roots share the page's stylesheet limits, in their order.
   const budget = new StylesheetBudget(context);
   for (const part of roots) {
     await turns.run(prepareReferences(part.node, part.parsedBase, baseUrl, context, budget));
     await turns.run(addTooltips(part.node, baseUrl, context, budget));
     await inlineStylesheets(part, baseUrl, context, budget, turns);
   }
-
-  // After locating and copying, so that the references are final.
-  const copiedFiles = options.copyFiles
-    ? await copyReferencedFiles(roots, baseUrl, options.copyFiles, context.vaultUrl, turns)
-    : undefined;
 
   // A refresh would navigate the frame away from the copy, past the policy
   // below, which governs what the page loads but not where it navigates.
@@ -2695,13 +2231,11 @@ export async function preparePage(
     if (refresh.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") refresh.remove();
   }
   for (const { node } of roots) keepFirstLineFeeds(node);
-  if (options.openShadowRoots) {
-    // A comment's text is in the source as it is, so only a page whose source
-    // has the mark's text can have a comment with it.
-    if (html.includes(SHADOW_ROOT_MARK)) changeMarkComments(roots.map(({ node }) => node));
-    openShadowRoots(found);
-  }
-  const madeInert = options.inertUntilWatched === true && !root.hasAttribute("inert");
+  // A comment's text is in the source as it is, so only a page whose source
+  // has the mark's text can have a comment with it.
+  if (html.includes(SHADOW_ROOT_MARK)) changeMarkComments(roots.map(({ node }) => node));
+  openShadowRoots(found);
+  const madeInert = !root.hasAttribute("inert");
   if (madeInert) root.setAttribute("inert", "");
 
   const policy = doc.createElement("meta");
@@ -2719,5 +2253,5 @@ export async function preparePage(
   }
 
   const start = doctype === null ? "" : `${new XMLSerializer().serializeToString(doctype)}\n`;
-  return { html: start + restore(root.outerHTML), ownStyles, copiedFiles, madeInert };
+  return { html: start + root.outerHTML, ownStyles, madeInert };
 }

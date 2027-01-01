@@ -5,7 +5,7 @@ import {
   ACTIVE,
   activeFile,
   clickInPage,
-  clickToolbarButton,
+  loadFromServer,
   moveActiveTab,
   openInActiveTab,
   VIEW_TYPE,
@@ -94,15 +94,16 @@ async function startedNavigations(): Promise<Navigation[]> {
 
 /**
  * Runs `test` with a vault page open in the active tab whose load event never
- * comes: its image is on a server that never answers, so the test acts after
- * the page is parsed and before it has loaded.
+ * comes: its image is on a server that never answers ({@link loadFromServer}),
+ * so the test acts after the page is parsed and before it has loaded.
  */
 async function withPageStillLoading(body: string, test: () => Promise<void>): Promise<void> {
   const server = http.createServer(() => {});
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await loadFromServer(origin);
   try {
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Still loading</title></head><body>${body}<img src="http://127.0.0.1:${port}/never.png" alt="An image that never arrives" width="16" height="16"></body></html>`;
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Still loading</title></head><body>${body}<img src="${origin}/never.png" alt="An image that never arrives" width="16" height="16"></body></html>`;
     await browser.executeObsidian(async ({ app }, html) => {
       const path = "Saved/Still loading.html";
       const existing = app.vault.getAbstractFileByPath(path);
@@ -122,6 +123,7 @@ async function withPageStillLoading(body: string, test: () => Promise<void>): Pr
     );
     await test();
   } finally {
+    await loadFromServer(null);
     server.closeAllConnections();
     server.close();
   }
@@ -815,25 +817,6 @@ describe("Links in a page in Obsidian", function () {
       ["the details", null],
     ]);
     expect(shown.images).toEqual(["A green square"]);
-
-    // With scripts on, the view cannot reach the page, but the copy it shows has the titles.
-    await clickToolbarButton("Scripts OFF");
-    try {
-      const titled = await browser.execute((active) => {
-        const srcdoc =
-          document.querySelector<HTMLIFrameElement>(`${active} iframe.html-page-viewer__frame`)
-            ?.srcdoc ?? "";
-        return (
-          new DOMParser()
-            .parseFromString(srcdoc, "text/html")
-            .querySelector("a")
-            ?.getAttribute("title") ?? null
-        );
-      }, ACTIVE);
-      expect(titled).toBe("https://example.com/article");
-    } finally {
-      await clickToolbarButton("Scripts ON");
-    }
   });
 
   it("shows where links in shadow roots and SVG links lead on hover (#117, #124)", async function () {

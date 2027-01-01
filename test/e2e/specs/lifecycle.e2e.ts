@@ -35,8 +35,6 @@ const GREEN: Color = [46, 125, 50];
 const IMAGE_PIXELS = 64 * 64;
 const SETTINGS = {
   themeOn: false,
-  scriptsOn: false,
-  copyLocalFiles: true,
   wrapSource: false,
   extensions: ["html", "htm", "xht"],
 };

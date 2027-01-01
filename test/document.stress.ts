@@ -26,7 +26,7 @@ describe("preparing a large page", () => {
     const count = 130_000;
     const inner = `<template shadowrootmode="closed"></template>`.repeat(count);
     const html = `<div><template shadowrootmode="open">${inner}</template></div>`;
-    const { html: output } = await preparePage(html, context, { openShadowRoots: true });
+    const { html: output } = await preparePage(html, context);
     assert.equal(output.split(`shadowrootmode="open"`).length - 1, count + 1);
     assert.equal(output.split(SHADOW_ROOT_MARK).length - 1, count + 1);
     assert.doesNotMatch(output, /closed/);

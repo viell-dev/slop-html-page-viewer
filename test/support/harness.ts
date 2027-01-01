@@ -89,8 +89,7 @@ export function frame(view: HtmlView): HTMLIFrameElement | null {
 /**
  * Loads the copy that the view's frame shows, as Chromium loads a frame's
  * `srcdoc` and jsdom does not: once the copy is prepared, the frame's
- * `contentDocument` is a document at about:srcdoc parsed from it. Only a page
- * with scripts off has Obsidian's origin, so that the view can reach it.
+ * `contentDocument` is a document at about:srcdoc parsed from it.
  * `prepare` gets the document before the frame shows it, as to lay it out.
  *
  * The view meets the page as in Chromium, where its poll finds the page long

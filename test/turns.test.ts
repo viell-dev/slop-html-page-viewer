@@ -128,7 +128,7 @@ describe("preparing a page with turns for the window (#158)", () => {
   // Ten thousand elements of each kind: dozens of turns.
   const images = `<img src="img.png"><a href="other.html">Other</a>`.repeat(10_000);
   const styled = `<p style="background: url(img.png)">Text</p>`.repeat(10_000);
-  const pages: Record<string, { html: string; files?: Record<string, string>; copy?: true }> = {
+  const pages: Record<string, { html: string; files?: Record<string, string> }> = {
     "a large linked stylesheet": {
       html: `<link rel="stylesheet" href="large.css">`,
       files: { "Saved/large.css": LARGE },
@@ -144,21 +144,11 @@ describe("preparing a page with turns for the window (#158)", () => {
     },
     "many images and links": { html: images },
     "many style attributes": { html: styled },
-    "copying the files of many images, of a large <style>, and of many style attributes": {
-      html: `${images}<style>${LARGE}</style>${styled}`,
-      copy: true,
-    },
   };
 
-  for (const [what, { html, files = {}, copy }] of Object.entries(pages)) {
+  for (const [what, { html, files = {} }] of Object.entries(pages)) {
     it(`prepares ${what} the same, and gives the window turns`, async (t) => {
-      const prepare = () =>
-        preparePage(html, context(files), {
-          copyFiles: copy && {
-            size: () => 1,
-            readBinary: () => Promise.resolve(new Uint8Array([1]).buffer),
-          },
-        });
+      const prepare = () => preparePage(html, context(files));
       t.mock.method(performance, "now", () => 0);
       const atOnce = await prepare();
       t.mock.reset();
@@ -201,16 +191,12 @@ describe("preparing a page with turns for the window (#158)", () => {
     return { harness, view, iframe, reads };
   }
 
-  it("reads no further stylesheet or file that a page names once it is no longer wanted, also without a turn", async () => {
+  it("reads no further stylesheet that a page names once it is no longer wanted, also without a turn", async () => {
     // Each read ends only after the view has closed, as a slow one would.
     for (const html of [
       `<link rel="stylesheet" href="one.css"><link rel="stylesheet" href="two.css">`,
       `<style>@import "one.css"; @import "two.css";</style>`,
       `<link rel="stylesheet" href="importing.css">`,
-      `<img src="one.png"><img src="two.png">`,
-      `<img srcset="one.png 1x, two.png 2x">`,
-      `<style>a { background: url(one.png), url(two.png) }</style>`,
-      `<p style="background: url(one.png), url(two.png)"></p>`,
     ]) {
       const reads: string[] = [];
       let stopped = false;
@@ -220,20 +206,7 @@ describe("preparing a page with turns for the window (#158)", () => {
         stopped = true;
         return path === "Saved/importing.css" ? `@import "one.css";` : "p {}";
       };
-      const prepared = preparePage(
-        html,
-        { ...context({}), read },
-        {
-          stopped: () => stopped,
-          copyFiles: {
-            size: () => 1,
-            readBinary: async (path) => {
-              await read(path);
-              return new Uint8Array([1]).buffer;
-            },
-          },
-        },
-      );
+      const prepared = preparePage(html, { ...context({}), read }, { stopped: () => stopped });
       await assert.rejects(prepared, StoppedError, html);
       assert.equal(reads.length, 1, html);
     }

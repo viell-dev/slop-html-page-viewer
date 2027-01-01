@@ -1,7 +1,7 @@
-// The split view (#13): the source and the page side by side. While the view
-// can reach the page (scripts off), the two sides scroll in step: each of the
-// page's elements is paired with the source line of its start tag, and a
-// position between two such elements maps to the lines between theirs.
+// The split view (#13): the source and the page side by side. The two sides
+// scroll in step: each of the page's elements is paired with the source line of
+// its start tag, and a position between two such elements maps to the lines
+// between theirs.
 
 import { declaresShadowRoot, SHADOW_ROOT_MARK } from "./document";
 import type { Placing } from "./scrolling";
@@ -151,9 +151,8 @@ export function anchorElements(body: Element, tags: readonly StartTag[]): Anchor
   // A shadow root's elements come from the template that declared it, whose
   // tags are in the source where the template is among its host's own
   // content. Parsing leaves the template out, and the copy marks its place.
-  // The view follows only a page with scripts off, whose copy declares every
-  // shadow root open, and marks it; one without a mark is taken to come
-  // first, where pages usually declare it.
+  // The copy declares every shadow root open, and marks it; one without a mark
+  // is taken to come first, where pages usually declare it.
   const collect = (parent: ParentNode, shadow: ShadowRoot | null): void => {
     let pending = shadow;
     if (pending !== null && ![...parent.childNodes].some(marksAttachedRoot)) {

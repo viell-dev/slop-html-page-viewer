@@ -86,7 +86,6 @@ const VAULT_READS = new Set([
   "getAllLoadedFiles",
   "read",
   "cachedRead",
-  "readBinary",
 ]);
 
 /**
