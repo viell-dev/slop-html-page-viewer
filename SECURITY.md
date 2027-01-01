@@ -71,7 +71,12 @@ HTML files can run scripts and load resources, so the viewer limits what a rende
   another HTML file of the vault would not, as that file would be a document of its own, so none
   loads. The copy also leaves out what the policy does not govern: a `<meta>` refresh, and the hints
   with which a page has Chromium look up or connect to a server, `preconnect`, `dns-prefetch`, and
-  `x-dns-prefetch-control` ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)).
+  `x-dns-prefetch-control`. It leaves out only the page's own hints: a `dns-prefetch` in a page that
+  a `srcdoc` or `data:` frame holds still has Chromium look up the name of the server, as does one
+  that malformed markup hides from the viewer (#148, below) on Obsidian 1.5.3. Whoever answers for
+  that name can then learn that the page was opened, but nothing of the vault, as the name is as the
+  page has it, and nothing connects to the server
+  ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)).
 
 - **Links.** With scripts off, the view follows clicks on the page's links itself, including links
   inside shadow DOM, so the frame never leaves the copy: web links are handed to Obsidian to open
@@ -206,6 +211,7 @@ HTML files can run scripts and load resources, so the viewer limits what a rende
 
 A rendered page can still request the images, fonts, scripts, or media on the web that it refers to,
 as any browser would. That is the page's request, not the plugin's. Open untrusted pages with
-scripts off. **Unreleased (#252):** a rendered page requests nothing from the web.
+scripts off. **Unreleased (#252):** a rendered page requests nothing from the web, though it can
+have Chromium look up a server's name, as the policy section above says.
 
 A change to this model is documented here and in the README in the same pull request.

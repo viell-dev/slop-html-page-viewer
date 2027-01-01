@@ -613,9 +613,9 @@ describe("A page's local files in Obsidian", function () {
       `<style>@import "Import rules/late.css" layer(late) print; @layer early { #conditional { color: ${red} } } @layer late { #conditional { color: ${green} } }</style>`,
       `<style>@import "Import rules/supported.css" supports(display: grid);</style>`,
       `<style>@import "Import rules/unsupported.css" supports(display: nonsense);</style>`,
-      // Chromium 114 reads support conditions as a media query that never
-      // matches, in a list whose other queries still can, so that there, the
-      // first import declares no layer, and the second applies.
+      // Chromium 114 reads support conditions as a media condition that is
+      // never true, in a list whose other queries can still match, so that
+      // there, the first import declares no layer, and the second applies.
       `<style>@import "Import rules/missing.css" layer(sl) supports(display: grid) screen; @layer sm { #supportslayer { color: ${green} } } @layer sl { #supportslayer { color: ${red} } }</style>`,
       `<style>@import "Import rules/supports list.css" supports(display: nonsense) print, screen;</style>`,
       `<style>@import "Import rules/scoped.css" scope(.scope);</style>`,

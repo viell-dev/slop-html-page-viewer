@@ -527,7 +527,10 @@ turns such lookups on. `settings.test.ts` checks that saved settings for scripts
 images, media, fonts, stylesheets, and frames, also inside its frames. Chromium requests every one
 for the same page served outside Obsidian. In the viewer, the server gets no request and no
 connection in the 2 s after the page has loaded, while the page's vault image and `data:` image
-show. Other kinds of reference, and requests after those 2 s, are not tested.
+show. Other kinds of reference, and requests after those 2 s, are not tested. The connections say
+nothing of the hints, for which Chromium makes none outside Obsidian either, and no test watches
+name lookups: that a `dns-prefetch` in a `srcdoc` or `data:` frame still causes one was measured
+once, with a resolver that logs, in both versions.
 
 **Unreleased (#199):** `document.test.ts` checks that a link's tooltip names the file that its
 `href` resolves to with only ASCII whitespace stripped from its ends: with a no-break space before

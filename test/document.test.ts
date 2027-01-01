@@ -1671,7 +1671,7 @@ describe("import conditions (#144, #151)", () => {
   });
 
   it("keeps support conditions in the media query list where the host reads them there", async () => {
-    // As Chromium 114 does, where they are a query that never matches.
+    // As Chromium 114 does, where they are a condition that is never true.
     for (const [conditions, before, after] of [
       ["supports(display: grid)", "@media supports(display: grid) {\n", "\n}"],
       [

@@ -67,8 +67,8 @@ function hostImportSupports(): boolean {
 /**
  * An import's conditions as the host's Chromium reads them. One that does not
  * apply support conditions reads `supports()` as the start of the media query
- * list: a media query that never matches, whatever the conditions, so that
- * the import applies only where another query of the list does (#151).
+ * list: a condition that is never true, whatever is in it, so that the import
+ * applies only where the rest of the list matches without it (#151).
  */
 function hostConditions(conditions: ImportConditions, context: PageContext): ImportConditions {
   const { layer, supports, media } = conditions;
@@ -1940,7 +1940,8 @@ export async function preparePage(
   // What the policy below does not govern: a refresh would navigate the frame
   // away from the copy, and hints have Chromium look up the servers that the
   // page names, or connect to them (#252). Chromium acts on a <meta> only in
-  // the document's tree, not in a shadow root.
+  // the document's tree, not in a shadow root. What the page's frames hold is
+  // not prepared, so their own hints stay (SECURITY.md).
   for (const meta of tree.querySelectorAll("meta[http-equiv]")) {
     const pragma = meta.getAttribute("http-equiv")?.trim().toLowerCase();
     if (pragma === "refresh" || pragma === "x-dns-prefetch-control") meta.remove();
