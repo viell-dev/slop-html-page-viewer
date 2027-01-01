@@ -15,13 +15,11 @@ import {
   cssEnd,
   cssImports,
   cssTokens,
-  importStop,
   scanReferences,
   scanTokens,
   type CssImport,
   type CssToken,
   type ImportConditions,
-  type ImportStop,
 } from "./css";
 import { READING_STYLE_ID } from "./reading";
 import { finish, type Steps, Turns } from "./turns";
@@ -138,91 +136,14 @@ async function readStylesheet(context: PageContext, path: string): Promise<strin
   }
 }
 
-/** Text of a prepared stylesheet, and which later imports it keeps from counting. */
-interface TextPart {
-  readonly kind: "text";
-  readonly text: string;
-  readonly stop: ImportStop;
-}
-
 /**
- * An import that the copy keeps as an import, for the browser to load or
- * refuse: of a stylesheet from the web; of a vault file that is missing,
- * cannot be read, is not a `.css` file, imports itself, or lies past the
- * depth or page limits; of one with a `}` outside any block, which would end
- * a block form early; and one with a scope, or with support conditions where
- * the host never applies them (#151).
- */
-interface KeptImport {
-  readonly kind: "import";
-  /** The rule as the copy has it. */
-  readonly text: string;
-  /** Its stylesheet's URL, or null for a reference that does not resolve. */
-  readonly url: string | null;
-  /** Its conditions as written, or null for ones without a block form (`CssImport`). */
-  readonly conditions: ImportConditions | null;
-}
-
-type SheetPart = TextPart | KeptImport;
-
-/**
- * A stylesheet prepared for the copy, in order: text, and the imports that
- * stay imports, each of which counts only where nothing before it in its
- * stylesheet keeps it from counting (`stylesheetTexts`). Also the length of
- * its text, and whether it has a `}` outside any block, which a block around
- * it, such as `@media`, would end early.
+ * A stylesheet prepared for the copy: its text, with its imports replaced
+ * (`inlineImports`), and whether it has a `}` outside any block, which a block
+ * around it, such as `@media`, would end early.
  */
 interface PreparedSheet {
-  readonly parts: readonly SheetPart[];
-  readonly length: number;
+  readonly text: string;
   readonly strayCloser: boolean;
-}
-
-const STOPS: readonly ImportStop[] = ["blank", "none", "after-import", "all"];
-
-/** Adds a part, joining text to the text before it. Parts are shared, so never changed. */
-function addPart(parts: SheetPart[], part: SheetPart): void {
-  if (part.text === "") return;
-  const last = parts.at(-1);
-  if (part.kind === "text" && last?.kind === "text") {
-    const stop = STOPS[Math.max(STOPS.indexOf(last.stop), STOPS.indexOf(part.stop))];
-    parts[parts.length - 1] = { kind: "text", text: last.text + part.text, stop };
-  } else parts.push(part);
-}
-
-/** An import rule of `url` with these conditions. */
-function importText(url: string, conditions: ImportConditions): string {
-  const { layer, supports, media } = conditions;
-  const layerText = layer === null ? "" : layer === "" ? " layer" : ` layer(${layer})`;
-  const supportsText = supports === null ? "" : ` supports(${supports})`;
-  return `@import url(${cssString(url)})${layerText}${supportsText}${media === null ? "" : ` ${media}`};`;
-}
-
-/**
- * A kept import in a stylesheet that an import with `outer` conditions puts
- * in the copy, with those conditions added to its own, so that it can still
- * count, or null when one import cannot have both. Layers nest by name, and
- * support conditions both hold, but an anonymous layer has no name for
- * another rule to add to, and two media query lists have no general form
- * for both: such an import goes in the blocks as text, which never counts.
- */
-function composedImport(part: KeptImport, outer: ImportConditions): KeptImport | null {
-  const inner = part.conditions;
-  if (part.url === null || inner === null) return null;
-  if (outer.layer === "" || (outer.layer !== null && inner.layer === "")) return null;
-  if (outer.media !== null && inner.media !== null) return null;
-  const conditions: ImportConditions = {
-    layer:
-      outer.layer === null || inner.layer === null
-        ? (outer.layer ?? inner.layer)
-        : `${outer.layer}.${inner.layer}`,
-    supports:
-      outer.supports === null || inner.supports === null
-        ? (outer.supports ?? inner.supports)
-        : `(${outer.supports}) and (${inner.supports})`,
-    media: outer.media ?? inner.media,
-  };
-  return { kind: "import", text: importText(part.url, conditions), url: part.url, conditions };
 }
 
 /**
@@ -244,153 +165,23 @@ function blockText(text: string, conditions: ImportConditions): string {
 }
 
 /**
- * The declaration of an import's named layer, in the blocks of its other
- * conditions, for a stylesheet in which nothing else declares it, such as an
- * empty one: an import declares its layer where it is, whatever its
- * stylesheet holds (#151). Without other conditions, it is an `@layer`
- * statement, which imports may follow before the first import.
+ * What the copy has in place of an import whose stylesheet it does not take
+ * in: one from the web; of a vault file that is missing, cannot be read, is
+ * not a `.css` file, imports itself, or lies past the depth or page limits;
+ * of one with a `}` outside any block, which would end a block form early;
+ * and one with a scope, or with support conditions where the host never
+ * applies them (#151). No such stylesheet loads in the copy (`pagePolicy`),
+ * but an import declares its named layer where it is, under its other
+ * conditions, whether its stylesheet loads or not (#151, #152). An `@layer`
+ * statement does that after other rules too, where an import does not count.
+ * An import without a named layer, or with conditions that have no block form
+ * (`CssImport`), which never apply, leaves nothing.
  */
-function layerDeclaration(layer: string, { supports, media }: ImportConditions): TextPart {
-  const statement = `@layer ${layer};`;
-  if (supports === null && media === null)
-    return { kind: "text", text: statement, stop: "after-import" };
-  return {
-    kind: "text",
-    text: blockText(statement, { layer: null, supports, media }),
-    stop: "all",
-  };
+function layerDeclaration(conditions: ImportConditions | null): string {
+  const layer = conditions?.layer ?? "";
+  if (conditions === null || layer === "") return "";
+  return blockText(`@layer ${layer};`, { ...conditions, layer: null });
 }
-
-/**
- * A stylesheet's parts as an import with these conditions puts them in the
- * importing stylesheet, with the length of what that adds to the copy, or
- * null when that would be more than `room`. Its text goes in the conditions'
- * block forms, but not text of only what CSS discards between rules, which
- * reads the same outside them. Its kept imports take the conditions too
- * (`composedImport`), or else go in the blocks as text. Text is joined first,
- * so that an anonymous layer holds the whole stylesheet, as one block makes
- * one layer. With `merged`, every part is text in one block, which adds the
- * least: the kept imports are then where CSS ignores them, as in a block
- * that the stylesheet's own text has. The work stops once what it adds
- * passes `room`, so that a long condition, put around many parts, never
- * builds a copy past the limit. A named layer that no part declares under
- * the import's conditions gets an `@layer` statement where the import was
- * (`layerDeclaration`).
- */
-function placedParts(
-  parts: readonly SheetPart[],
-  conditions: ImportConditions,
-  room: number,
-  merged: boolean,
-): { parts: SheetPart[]; added: number } | null {
-  const joined: SheetPart[] = [];
-  let added = 0;
-  // Whether a part declares the import's layer under the import's own
-  // conditions: text in their blocks does, and so does a kept import that
-  // takes them and has no media or support conditions of its own, which
-  // would decide whether it declares anything (#151).
-  let declared = false;
-  for (const part of parts) {
-    if (part.kind === "text") {
-      addPart(joined, part);
-      continue;
-    }
-    const kept = merged ? null : composedImport(part, conditions);
-    if (kept === null) {
-      addPart(joined, { kind: "text", text: part.text, stop: "all" });
-      continue;
-    }
-    // Written anew, a kept import can be shorter than as the stylesheet has
-    // it, without its spaces and comments. What that leaves out is never
-    // given back: the stylesheet's own text took it already, and giving it
-    // back would let the same file in again (#154).
-    added += Math.max(0, kept.text.length - part.text.length);
-    if (added > room) return null;
-    declared ||= part.conditions?.media === null && part.conditions.supports === null;
-    addPart(joined, kept);
-  }
-  const wrapper = blockText("", conditions).length;
-  const placed: SheetPart[] = [];
-  for (const part of joined) {
-    if (part.kind === "import" || part.stop === "blank") {
-      placed.push(part);
-      continue;
-    }
-    added += wrapper;
-    if (added > room) return null;
-    placed.push({ kind: "text", text: blockText(part.text, conditions), stop: "all" });
-    declared = true;
-  }
-  if (!declared && conditions.layer !== null && conditions.layer !== "") {
-    const declaration = layerDeclaration(conditions.layer, conditions);
-    added += declaration.text.length;
-    if (added > room) return null;
-    placed.unshift(declaration);
-  }
-  return { parts: placed, added };
-}
-
-/**
- * The origin of the only stylesheets from elsewhere that a page loads in
- * Obsidian. Obsidian's policy is `style-src 'unsafe-inline' 'self'
- * https://fonts.googleapis.com` in 1.5.3 and 1.15.1, and the copy's own
- * policy leaves out Obsidian's `'self'` (`pagePolicy`).
- */
-const LOADED_STYLESHEETS_ORIGIN = "https://fonts.googleapis.com";
-
-/**
- * Whether where a kept import stands in the copy changes how the page shows:
- * it can load (`LOADED_STYLESHEETS_ORIGIN`), it declares a cascade layer,
- * which an import does where it counts, also when it does not load, or it has
- * conditions that the viewer does not read. Any other import does nothing,
- * whether it counts or not.
- */
-function placeMatters(part: KeptImport): boolean {
-  if (part.conditions === null || part.conditions.layer !== null) return true;
-  if (part.url === null) return false;
-  try {
-    return new URL(part.url).origin === LOADED_STYLESHEETS_ORIGIN;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The texts of the stylesheets that the copy puts in place of a prepared
- * one, in order. An import that stays an import counts only where nothing
- * before it in its stylesheet keeps it from counting, which an imported
- * stylesheet's rules do when the copy puts them before it (#152). After them,
- * one whose place matters (`placeMatters`) starts a stylesheet of its own,
- * where `split` allows another, and the parts after it follow it there; any
- * other stays where it is. Stylesheets apply in order, so each rule keeps its
- * place in the cascade.
- */
-function stylesheetTexts(parts: readonly SheetPart[], split: () => boolean): string[] {
-  const texts: string[] = [];
-  let text = "";
-  let imported = false;
-  let stopped = false;
-  for (const part of parts) {
-    if (part.kind === "import") {
-      if (stopped && placeMatters(part) && split()) {
-        texts.push(text);
-        text = "";
-        stopped = false;
-      }
-      imported = true;
-    } else if (part.stop === "all" || (part.stop === "after-import" && imported)) stopped = true;
-    text += part.text;
-  }
-  texts.push(text);
-  return texts;
-}
-
-/**
- * The most `<style>` elements that the copy adds to a page for the imports
- * that stay imports (`stylesheetTexts`). Past it, such an import stays where
- * it is, where it does not count, as it does when its place does not matter.
- */
-export const STYLE_ELEMENT_LIMIT = 1_000;
 
 /**
  * The vault stylesheets that a page's copy takes in, and what preparing adds
@@ -405,8 +196,6 @@ class StylesheetBudget {
   private discarded = 0;
   /** How often the limits have kept something out: a stylesheet (`take`), or what `refuse` counts. */
   private refused = 0;
-  /** How many `<style>` elements the copy has added (`addStyle`). */
-  private styles = 0;
   private readonly reads = new Map<string, Promise<string | null>>();
   private readonly kept = new Map<string, PreparedSheet | null>();
   /** The URLs of stylesheets whose own text, rewritten, did not fit (`refuse`). */
@@ -434,13 +223,12 @@ class StylesheetBudget {
    * when they fit in `room`; otherwise counts a refusal and takes nothing.
    * Every charge to the text limit comes here: a stylesheet file's text as
    * preparing writes it, closed at its end, with its URLs made absolute or
-   * found by name and its imports written as the copy keeps those that stay
-   * imports, and what that writing adds to a page's `<style>` whose imports
-   * the copy takes in (`ownRewrites`); the blocks of an import's conditions
-   * and the conditions that it adds to kept imports (`placedParts`); a
-   * repeat's prepared text (`sheet`); the copied attributes of added `<style>`
-   * elements (`addStyle`); what serializing the copy adds to stylesheets
-   * (`escapes`); and what the page's references made absolute or found by
+   * found by name and its imports replaced by what declares their layers
+   * (`layerDeclaration`), and what that writing adds to a page's `<style>`
+   * whose imports the copy takes in (`ownRewrites`); the blocks of an
+   * import's conditions (`inlineImports`); a repeat's prepared text
+   * (`sheet`); what serializing the copy adds to stylesheets (`escapes`);
+   * and what the page's references made absolute or found by
    * name (`prepareReferences`, `locateCssUrls`, `prepareStyleAttributes`) and
    * its tooltips (`addTooltips`) add to its own markup, as serialized.
    * Callers that build text check `room` as they go, so as to stop early. It
@@ -469,17 +257,6 @@ class StylesheetBudget {
     this.refused++;
     this.discarded += discarded;
     if (url !== undefined) this.unfit.add(url);
-  }
-
-  /**
-   * Whether the copy may add another `<style>` element, whose copied
-   * attributes take `length` more text: at most `STYLE_ELEMENT_LIMIT` for a
-   * page, within the text limit. One that it may add counts.
-   */
-  addStyle(length: number): boolean {
-    if (this.styles >= STYLE_ELEMENT_LIMIT || !this.add(length)) return false;
-    this.styles++;
-    return true;
   }
 
   /**
@@ -553,7 +330,7 @@ class StylesheetBudget {
       return sheet;
     }
     const kept = this.kept.get(url) ?? null;
-    return kept !== null && this.add(kept.length) ? kept : null;
+    return kept !== null && this.add(kept.text.length) ? kept : null;
   }
 }
 
@@ -1308,25 +1085,23 @@ function* closedSheet(css: string): Steps<{
 }
 
 /**
- * Returns the texts of the stylesheets that the copy puts in place of a
- * stylesheet (`stylesheetTexts`): its text, closed at its end
+ * Returns what the copy has for a stylesheet: its text, closed at its end
  * (`closedSheet`), with its imports of vault stylesheets replaced by their
- * text, within the limits of a page of its own (`StylesheetBudget`), and
- * every reference made absolute. Imports from elsewhere stay as they are, for
- * the browser to load or refuse, as do those past the limits. Its own text
- * takes nothing from the text limit, as a page's `<style>` takes nothing, but
- * what making its URLs and imports absolute adds does, as for a stylesheet
- * file. Past the limit, it keeps its closed text, with only the references
- * found by name replaced, as a page's `<style>` does. The plugin prepares
- * stylesheets only through `preparePage`; the tests and
- * `scripts/css-benchmark.mjs` use this to check and time a stylesheet's
+ * text, within the limits of a page of its own (`StylesheetBudget`), its
+ * other imports by what declares their layers (`layerDeclaration`), and every
+ * reference made absolute. Its own text takes nothing from the text limit, as
+ * a page's `<style>` takes nothing, but what making its URLs absolute adds
+ * does, as for a stylesheet file. Past the limit, it keeps its closed text,
+ * with only the references found by name replaced, as a page's `<style>`
+ * does. The plugin prepares stylesheets only through `preparePage`; the tests
+ * and `scripts/css-benchmark.mjs` use this to check and time a stylesheet's
  * preparation without a page around it.
  */
 export async function inlineStylesheet(
   css: string,
   sheetUrl: string,
   context: PageContext,
-): Promise<string[]> {
+): Promise<string> {
   const budget = new StylesheetBudget(context);
   const turns = new Turns();
   const { text, tokens } = await turns.run(closedSheet(css));
@@ -1335,9 +1110,10 @@ export async function inlineStylesheet(
     tokens,
     own: { length: 0, absolute: true },
   });
-  if (sheet === null)
-    return [await turns.run(locateCssUrls(text, sheetUrl, context, tokens, budget, plainGrowth))];
-  return stylesheetTexts(sheet.parts, () => budget.addStyle(0));
+  return (
+    sheet?.text ??
+    (await turns.run(locateCssUrls(text, sheetUrl, context, tokens, budget, plainGrowth)))
+  );
 }
 
 /**
@@ -1351,8 +1127,7 @@ export async function inlineStylesheet(
  * It is also null when its text as preparing writes it, closed and rewritten,
  * would not fit in the text limit (`ownRewrites`): with its URLs left
  * relative, which would resolve against the page instead, its images and
- * fonts would not load, and its kept imports would name other files. Such a
- * stylesheet takes nothing from the text limit, as one too large does. The
+ * fonts would not load. Such a stylesheet takes nothing from the text limit, as one too large does. The
  * length that scanning and rewriting it reached takes from `DISCARD_LIMIT`
  * instead, and its URL is remembered, so that the work is bounded: a repeat
  * of the URL is refused without preparing it (`StylesheetBudget.take`), and
@@ -1381,49 +1156,34 @@ async function fileSheet(
   return { ...inner, strayCloser: sheet.strayCloser || inner.strayCloser };
 }
 
-/** Whether an import has no conditions: its stylesheet's parts go in the importing one as they are. */
+/** Whether an import has no conditions: its stylesheet's text goes in the importing one as it is. */
 function unconditional({ layer, supports, media }: ImportConditions): boolean {
   return layer === null && supports === null && media === null;
 }
 
-/** An import rule of a stylesheet, and the vault path of the stylesheet that it names, or null. */
+/** An import rule of a stylesheet, and the stylesheet that it names. */
 interface ImportEntry {
   readonly match: CssImport;
-  /** The rule as the copy keeps it if it stays an import. */
-  readonly kept: KeptImport;
-  readonly path: string | null;
+  /** Its stylesheet's URL and vault path, or null for one outside the vault. */
+  readonly file: { readonly url: string; readonly path: string } | null;
+  /** What the copy has in its place without its stylesheet (`layerDeclaration`). */
+  readonly declaration: string;
 }
 
 /**
  * An import rule, with its reference made absolute against its stylesheet's
- * URL, or located by name (`locatedUrl`), in the rule that the copy keeps if
- * it stays an import.
+ * URL, or located by name (`locatedUrl`).
  */
-function importEntry(
-  match: CssImport,
-  css: string,
-  sheetUrl: string,
-  context: PageContext,
-): ImportEntry {
-  const reference = match.reference;
-  const absolute = resolve(reference, sheetUrl);
-  const located = absolute === null ? null : locatedUrl(reference, absolute, context);
-  const target = located ?? absolute;
-  // Trim only CSS whitespace, only at the start. JavaScript's whitespace also
-  // covers characters such as U+FEFF that CSS reads as part of a name. Keep
-  // the end as written: a newline there ends a bad string, and a space after
-  // a backslash keeps it from escaping what follows.
-  const written = css.slice(match.conditionsStart, match.end - 1).replace(/^[\t\n\f\r ]+/, "");
-  const kept: KeptImport = {
-    kind: "import",
-    text:
-      target === null
-        ? css.slice(match.start, match.end)
-        : `@import url(${cssString(target)})${written ? ` ${written}` : ""};`,
-    url: target,
-    conditions: match.conditions,
+function importEntry(match: CssImport, sheetUrl: string, context: PageContext): ImportEntry {
+  const absolute = resolve(match.reference, sheetUrl);
+  const url =
+    absolute === null ? null : (locatedUrl(match.reference, absolute, context) ?? absolute);
+  const path = url === null ? null : vaultPath(url, context.vaultUrl);
+  return {
+    match,
+    file: url === null || path === null ? null : { url, path },
+    declaration: layerDeclaration(match.conditions),
   };
-  return { match, kept, path: target === null ? null : vaultPath(target, context.vaultUrl) };
 }
 
 /** A span of a stylesheet's own text, from `start` to `end`, and the text that the copy puts there. */
@@ -1453,8 +1213,8 @@ interface OwnText {
 }
 
 /**
- * What rewriting makes of a stylesheet's own text: each of its import rules
- * as the copy keeps it if it stays an import (`importEntry`), and each of its
+ * What rewriting makes of a stylesheet's own text: what stands in for each of
+ * its import rules without its stylesheet (`importEntry`), and each of its
  * other URLs made absolute against its URL (`absoluteUrl`), or, without
  * `own.absolute`, pointed at a file found by name (`locatedToken`). Its own
  * text, with what this adds to it, takes from the text limit
@@ -1488,8 +1248,8 @@ function* ownRewrites(
   const imports: ImportEntry[] = [];
   for (const match of cssImports(css, tokens)) {
     yield RESOLVING;
-    const entry = importEntry(match, css, sheetUrl, context);
-    added += Math.max(0, entry.kept.text.length - (match.end - match.start));
+    const entry = importEntry(match, sheetUrl, context);
+    added += Math.max(0, entry.declaration.length - (match.end - match.start));
     if (added > room) return refuse();
     imports.push(entry);
   }
@@ -1531,11 +1291,12 @@ interface SheetText {
 }
 
 /**
- * A stylesheet's parts (`PreparedSheet`), with its imports of vault
- * stylesheets replaced by theirs, in the block forms of their conditions
- * (`placedParts`), and its URLs rewritten (`ownRewrites`); its markers become
- * spaces. Also whether it holds an imported stylesheet's `}` outside any
- * block, put in it without a block around it.
+ * A stylesheet (`PreparedSheet`) with its imports of vault stylesheets
+ * replaced by their text, in the block forms of their conditions
+ * (`blockText`), its other imports by what declares their layers
+ * (`layerDeclaration`), and its URLs rewritten (`ownRewrites`); its markers
+ * become spaces. It has a `}` outside any block also when an imported
+ * stylesheet put in it without a block around it has one.
  *
  * Its own text, rewritten, takes from the text limit before the stylesheets
  * that it imports do (`ownRewrites`). When that would not fit, it is null.
@@ -1559,10 +1320,9 @@ async function inlineImports(
   }
   let cursor = 0;
   let next = 0;
-  /** The stylesheet's own text from the cursor to `to`, rewritten, and the cursor moved there. */
-  const ownPart = (to: number): TextPart => {
-    const stop = importStop(tokens, cursor, to);
-    let text = "";
+  let text = "";
+  /** Adds the stylesheet's own text from the cursor to `to`, rewritten, and moves the cursor there. */
+  const addOwn = (to: number): void => {
     for (; next < rewrites.length && rewrites[next].start < to; next++) {
       const { start, end, text: rewrite } = rewrites[next];
       text += css.slice(cursor, start) + rewrite;
@@ -1570,56 +1330,45 @@ async function inlineImports(
     }
     text += css.slice(cursor, to);
     cursor = to;
-    return { kind: "text", text, stop };
   };
 
-  const parts: (TextPart | KeptImport)[] = [];
-  for (const { match, kept, path } of rewritten.imports) {
-    addPart(parts, ownPart(match.start));
+  for (const { match, file, declaration } of rewritten.imports) {
+    addOwn(match.start);
     cursor = match.end;
-    const target = kept.url;
-    // An import with a scope, or with support conditions where the host
-    // never applies them, stays an import, as the browser reads it (#151).
-    const conditions =
-      match.conditions !== null && (match.conditions.supports === null || importSupports)
-        ? match.conditions
-        : null;
-    const readable =
-      path !== null && isStylesheetFile(path) && !seen.has(path) && seen.size < MAX_IMPORT_DEPTH;
+    const { conditions } = match;
     let sheet: PreparedSheet | null = null;
-    if (target !== null && path !== null && readable && conditions !== null) {
-      const prepare = () => fileSheet(path, target, context, seen, budget, turns);
+    // No Chromium that Obsidian has applies an import with a scope, and the
+    // host may never apply one with support conditions (#151).
+    const applies = conditions !== null && (conditions.supports === null || importSupports);
+    if (
+      applies &&
+      file !== null &&
+      isStylesheetFile(file.path) &&
+      !seen.has(file.path) &&
+      seen.size < MAX_IMPORT_DEPTH
+    ) {
+      const prepare = () => fileSheet(file.path, file.url, context, seen, budget, turns);
       // An import in a page's own <style> is prepared the same way each time,
       // as a link of the same URL is.
-      sheet = seen.size === 0 ? await budget.sheet(target, prepare) : await prepare();
+      sheet = seen.size === 0 ? await budget.sheet(file.url, prepare) : await prepare();
     }
-    if (sheet !== null && conditions !== null && unconditional(conditions)) {
-      for (const part of sheet.parts) addPart(parts, part);
-      strayCloser ||= sheet.strayCloser;
-      continue;
-    }
-    // A stray "}" would end the blocks early, and the blocks' own "}" would
-    // then take the importing sheet's next rule.
-    let placed: ReturnType<typeof placedParts> = null;
-    if (sheet !== null && conditions !== null && !sheet.strayCloser) {
-      placed = placedParts(sheet.parts, conditions, budget.room, false);
-      if (placed === null) {
-        // What it adds would take the page past its text limit: one block,
-        // which adds the least, may still fit.
-        budget.refuse();
-        placed = placedParts(sheet.parts, conditions, budget.room, true);
+    if (sheet !== null && applies) {
+      if (unconditional(conditions)) {
+        text += sheet.text;
+        strayCloser ||= sheet.strayCloser;
+        continue;
+      }
+      // A stray "}" would end the blocks early, and the blocks' own "}" would
+      // then take the importing sheet's next rule.
+      if (!sheet.strayCloser && budget.add(blockText("", conditions).length)) {
+        text += blockText(sheet.text, conditions);
+        continue;
       }
     }
-    if (placed === null || !budget.add(placed.added)) {
-      addPart(parts, kept);
-      continue;
-    }
-    for (const part of placed.parts) addPart(parts, part);
+    text += declaration;
   }
-  addPart(parts, ownPart(css.length));
-  let length = 0;
-  for (const part of parts) length += part.text.length;
-  return { parts, length, strayCloser };
+  addOwn(css.length);
+  return { text, strayCloser };
 }
 
 /**
@@ -1632,22 +1381,18 @@ export function styleElementText(css: string): string {
 }
 
 /**
- * How much longer than these stylesheets the serialized copy of them is, each
- * in a `<style>` of this namespace: what keeps `</style` in one's text there
+ * How much longer than this stylesheet the serialized copy of it is, in a
+ * `<style>` of this namespace: what keeps `</style` in its text there
  * (`styleElementText`), and, in an SVG one, which is serialized as any other
  * element, its character references (#183).
  */
-function escapes(texts: readonly string[], namespace: string | null): number {
-  let added = 0;
-  for (const text of texts) {
-    const written = styleElementText(text);
-    added +=
-      namespace === HTML_NAMESPACE
-        ? written.length
-        : escapedLength(written, { angles: true, quotes: false });
-    added -= text.length;
-  }
-  return added;
+function escapes(css: string, namespace: string | null): number {
+  const written = styleElementText(css);
+  const length =
+    namespace === HTML_NAMESPACE
+      ? written.length
+      : escapedLength(written, { angles: true, quotes: false });
+  return length - css.length;
 }
 
 /** Text with its ASCII capitals in lowercase, for ASCII case-insensitive comparison. */
@@ -1928,13 +1673,8 @@ async function inlineStylesheets(
       fileSheet(path, sheetUrl, context, new Set(), budget, turns),
     );
     if (sheet === null) continue;
-    const texts = stylesheetTexts(sheet.parts, () =>
-      budget.addStyle(copiedLength(link, LINK_ATTRIBUTES)),
-    );
-    if (!budget.add(escapes(texts, HTML_NAMESPACE))) continue;
-    // One at a time: a call takes only so many arguments.
-    for (const text of texts) link.before(styleFor(link, HTML_NAMESPACE, LINK_ATTRIBUTES, text));
-    link.remove();
+    if (!budget.add(escapes(sheet.text, HTML_NAMESPACE))) continue;
+    link.replaceWith(styleFor(link, sheet.text));
   }
 
   for (const style of originalStyles) {
@@ -1944,10 +1684,10 @@ async function inlineStylesheets(
     const { text: css, tokens } = await turns.run(closedSheet(own));
     // Its own text is the page's, which the text limit does not count. Where
     // the copy's <base> resolves it as the page does, its URLs keep their
-    // text, apart from those found by name, as without imports, and what the
-    // imports that stay imports add counts. Where it does not, because the
-    // page's <base> comes after it (#185), its URLs are made absolute against
-    // its own base, and what that adds counts too, as for a stylesheet file.
+    // text, apart from those found by name, as without imports. Where it does
+    // not, because the page's <base> comes after it (#185), its URLs are made
+    // absolute against its own base, and what that adds counts, as for a
+    // stylesheet file.
     // When that would not fit, its imports and URLs all stay as written.
     const base = parsedBase(style);
     const absolute = base !== baseUrl;
@@ -1959,70 +1699,33 @@ async function inlineStylesheets(
             own: { length: 0, absolute },
           })
         : null;
-    const texts =
-      inlined === null
-        ? [await turns.run(locateCssUrls(css, base, context, tokens, budget, plainGrowth))]
-        : stylesheetTexts(inlined.parts, () =>
-            budget.addStyle(copiedLength(style, STYLE_ATTRIBUTES)),
-          );
+    const prepared =
+      inlined?.text ??
+      (await turns.run(locateCssUrls(css, base, context, tokens, budget, plainGrowth)));
     // What serializing the page's own text adds is not preparing's. A <style>
     // whose prepared text would not fit, serialized, keeps its own.
-    const written = escapes([own], style.namespaceURI);
-    if (!budget.add(escapes(texts, style.namespaceURI) - written)) continue;
-    // The element keeps the last stylesheet, which holds its own rules, and
-    // the others go before it, in its namespace (`styleFor`).
-    const text = styleElementText(texts.pop() ?? "");
-    for (const before of texts)
-      style.before(styleFor(style, style.namespaceURI, STYLE_ATTRIBUTES, before));
+    const written = escapes(own, style.namespaceURI);
+    if (!budget.add(escapes(prepared, style.namespaceURI) - written)) continue;
     // Escaped before comparing, so that a style whose text needs only the escape is written too.
+    const text = styleElementText(prepared);
     if (text !== own) setStyleText(style, text);
   }
   await turns.run(prepareStyleAttributes(root, parsedBase, baseUrl, context, budget));
 }
 
 /**
- * The attributes that decide how a link's stylesheet applies, which the
- * `<style>` elements in its place get: `media`, and `title`, which keeps them
- * in its set of alternative stylesheets. A link's `type` may have parameters,
+ * The `<style>` for a link's stylesheet, with the link's attributes that
+ * decide how the stylesheet applies: `media`, and `title`, which keeps it in
+ * its set of alternative stylesheets. A link's `type` may have parameters,
  * which would keep a `<style>` from applying (`isCssStyle`).
  */
-const LINK_ATTRIBUTES = ["media", "title"];
-
-/**
- * The attributes that decide how a `<style>` applies, which those put before
- * it get: also its `type`, which an SVG `<style>` on Chromium 114 needs in
- * lowercase to apply (`isCssStyle`).
- */
-const STYLE_ATTRIBUTES = ["media", "title", "type"];
-
-/**
- * The length, in the serialized copy, of an element's attributes of these
- * names, which a `<style>` copies (`styleFor`).
- */
-function copiedLength(element: Element, names: readonly string[]): number {
-  let length = 0;
-  for (const name of names) length += attributeLength(element.getAttribute(name) ?? "");
-  return length;
-}
-
-/**
- * A `<style>` for one of the stylesheets that the copy puts in place of a link
- * or another `<style>`, with the attributes of these names, so that it
- * applies as the element does. Those before an SVG `<style>` are SVG ones,
- * so that parsing the copy again reads them as it reads the page's.
- */
-function styleFor(
-  element: Element,
-  namespace: string | null,
-  names: readonly string[],
-  text: string,
-): Element {
-  const style = element.ownerDocument.createElementNS(namespace, "style");
-  for (const name of names) {
-    const value = element.getAttribute(name);
+function styleFor(link: Element, css: string): Element {
+  const style = link.ownerDocument.createElementNS(HTML_NAMESPACE, "style");
+  for (const name of ["media", "title"]) {
+    const value = link.getAttribute(name);
     if (value !== null) style.setAttribute(name, value);
   }
-  setStyleText(style, text);
+  setStyleText(style, css);
   return style;
 }
 
@@ -2224,11 +1927,18 @@ export async function preparePage(
     await inlineStylesheets(part, baseUrl, context, budget, turns);
   }
 
-  // A refresh would navigate the frame away from the copy, past the policy
-  // below, which governs what the page loads but not where it navigates.
-  // Chromium acts on one only in the document's tree, not in a shadow root.
-  for (const refresh of tree.querySelectorAll("meta[http-equiv]")) {
-    if (refresh.getAttribute("http-equiv")?.trim().toLowerCase() === "refresh") refresh.remove();
+  // What the policy below does not govern: a refresh would navigate the frame
+  // away from the copy, and hints have Chromium look up the servers that the
+  // page names, or connect to them (#252). Chromium acts on a <meta> only in
+  // the document's tree, not in a shadow root.
+  for (const meta of tree.querySelectorAll("meta[http-equiv]")) {
+    const pragma = meta.getAttribute("http-equiv")?.trim().toLowerCase();
+    if (pragma === "refresh" || pragma === "x-dns-prefetch-control") meta.remove();
+  }
+  for (const { node } of roots) {
+    for (const link of node.querySelectorAll("link[href]"))
+      if (linkTypes(link).some((type) => type === "dns-prefetch" || type === "preconnect"))
+        link.removeAttribute("href");
   }
   for (const { node } of roots) keepFirstLineFeeds(node);
   // A comment's text is in the source as it is, so only a page whose source

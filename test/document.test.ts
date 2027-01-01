@@ -10,7 +10,6 @@ import {
   pagePolicy,
   preparePage,
   SHADOW_ROOT_MARK,
-  STYLE_ELEMENT_LIMIT,
   STYLESHEET_COUNT_LIMIT,
   STYLESHEET_TEXT_LIMIT,
   vaultPath,
@@ -43,13 +42,12 @@ describe("CSS token boundaries (#91)", () => {
   it("reads only real imports, keeping comments, strings and nested rules", async () => {
     const ctx = context({ "Saved/real.css": "b { color: green }", "Saved/ghost.css": "BAD" });
     const literal = `p::after { content: '@import "ghost.css"; url(ghost.png)'; } /* @import "ghost.css"; */ @media print { @import "ghost.css"; }`;
-    const [result, ...more] = await inlineStylesheet(
+    const result = await inlineStylesheet(
       '@import/**/"real.css" screen;\n' + literal,
       ctx.pageUrl,
       ctx,
     );
     assert.deepEqual(ctx.reads, ["Saved/real.css"]);
-    assert.deepEqual(more, []);
     assert.ok(result.includes(literal));
     assert.ok(result.includes("@media screen"));
   });
@@ -602,7 +600,7 @@ it("ignores closers that do not match the innermost open block in an import's pr
     ctx,
   );
   assert.deepEqual(ctx.reads, ["Saved/real.css", "Saved/ghost.css"]);
-  assert.deepEqual(result, ["@media ) {\nREAL{}\n} GHOST{}"]);
+  assert.equal(result, "@media ) {\nREAL{}\n} GHOST{}");
 });
 
 it("processes linked stylesheet imports once, retaining the eight-file depth limit", async () => {
@@ -633,16 +631,14 @@ describe("stylesheet limits (#154)", () => {
   const importing = (names: string[]) =>
     `<style>${names.map((name) => `@import "${name}";`).join("\n")}</style>`;
 
-  it("follows at most the limit's number of imports, leaving the rest as imports", async () => {
+  it("follows at most the limit's number of imports, leaving out the rest", async () => {
     const names = Array.from({ length: STYLESHEET_COUNT_LIMIT + 1 }, (_, i) => `s${i}.css`);
     const ctx = context(Object.fromEntries(names.map((name, i) => [`Saved/${name}`, `.s${i}{}`])));
     const text = parse(await prepare(importing(names), ctx)).querySelector("style")!.textContent;
     assert.equal(ctx.reads.length, STYLESHEET_COUNT_LIMIT);
     assert.equal(text.split("{}").length - 1, STYLESHEET_COUNT_LIMIT);
-    // The one past the limit is not read, and stays an import, which
-    // Obsidian's policy keeps from loading. It declares no layer, so where it
-    // stands does not matter, and it needs no stylesheet of its own (#152).
-    assert.ok(text.endsWith(`\n@import url("${VAULT}Saved/s${STYLESHEET_COUNT_LIMIT}.css");`));
+    // The one past the limit is not read, and leaves nothing.
+    assert.ok(text.endsWith(`.s${STYLESHEET_COUNT_LIMIT - 1}{}\n`), text.slice(-40));
   });
 
   it("shares the count between links and imports, in the document and shadow roots alike", async () => {
@@ -667,14 +663,11 @@ describe("stylesheet limits (#154)", () => {
     const copy = parse(await prepare(html, ctx));
     const content = copy.querySelector("template")!.content;
     assert.equal(copy.querySelectorAll("link").length, 0);
-    // A link past the limit stays a link, which Obsidian's policy keeps from loading.
+    // A link past the limit stays a link, which the copy's policy keeps from
+    // loading, and an import past it leaves nothing.
     assert.deepEqual(
       [...content.children].map((element) => element.outerHTML),
-      [
-        "<style>.z {}</style>",
-        '<link rel="stylesheet" href="w.css">',
-        `<style>@import url("${VAULT}Saved/x.css");</style>`,
-      ],
+      ["<style>.z {}</style>", '<link rel="stylesheet" href="w.css">', "<style></style>"],
     );
     assert.equal(ctx.reads.length, STYLESHEET_COUNT_LIMIT);
     assert.ok(!ctx.reads.includes("Saved/w.css") && !ctx.reads.includes("Saved/x.css"));
@@ -789,28 +782,25 @@ describe("stylesheet limits (#154)", () => {
 
   it("keeps a linked stylesheet's stray } for a repeated import of it with media conditions", async () => {
     // The link's stylesheet is kept with its stray "}", so the import that
-    // repeats it stays an import, as it would on its own.
+    // repeats it is left out, as it would be on its own.
     const ctx = context({ "Saved/stray.css": "} .stray { color: blue }" });
     const html =
       '<link rel="stylesheet" href="stray.css"><style>@import "stray.css" screen;</style>';
     const copy = parse(await prepare(html, ctx));
     assert.deepEqual(
       [...copy.querySelectorAll("style")].map((style) => style.textContent),
-      ["} .stray { color: blue }", `@import url("${VAULT}Saved/stray.css") screen;`],
+      ["} .stray { color: blue }", ""],
     );
     assert.deepEqual(ctx.reads, ["Saved/stray.css"]);
   });
 
-  it("leaves a repeated import of a stylesheet with a stray } in media conditions an import", async () => {
+  it("leaves out a repeated import of a stylesheet with a stray } in media conditions", async () => {
     // In an @media block, the "}" would end the block early, so each import
-    // of the stylesheet stays an import, the repeat as the first.
+    // of the stylesheet is left out, the repeat as the first.
     const ctx = context({ "Saved/stray.css": "} .stray { color: blue }" });
     const imports = '@import "stray.css" screen;\n'.repeat(2);
-    const copy = parse(await prepare(`<style>${imports}</style>`, ctx));
-    assert.equal(
-      copy.querySelector("style")!.textContent,
-      `@import url("${VAULT}Saved/stray.css") screen;\n`.repeat(2),
-    );
+    const copy = parse(await prepare(`<style>${imports}p {}</style>`, ctx));
+    assert.equal(copy.querySelector("style")!.textContent, "\n\np {}");
   });
 
   it("takes a repeated link or import's text from the text limit each time", async () => {
@@ -847,7 +837,7 @@ describe("stylesheet limits (#154)", () => {
 
   it("prepares again a repeated link or import whose stylesheets the text limit cut short", async () => {
     // wrap.css imports big.css twice, which fits once. Prepared again, the
-    // repeat keeps its own rules, with both imports left as imports.
+    // repeat keeps its own rules, with both imports left out.
     const big = `/*${"x".repeat(STYLESHEET_TEXT_LIMIT / 2)}*/`;
     const ctx = context({
       "Saved/wrap.css": '@import "big.css";\n@import "big.css";\n.wrap {}',
@@ -855,9 +845,8 @@ describe("stylesheet limits (#154)", () => {
     });
     const link = '<link rel="stylesheet" href="wrap.css">';
     const copy = await prepare(link + link, ctx);
-    const left = `@import url("${VAULT}Saved/big.css");`;
-    assert.equal(copy.split(`<style>${big}\n${left}\n.wrap {}</style>`).length - 1, 1);
-    assert.equal(copy.split(`<style>${left}\n${left}\n.wrap {}</style>`).length - 1, 1);
+    assert.equal(copy.split(`<style>${big}\n\n.wrap {}</style>`).length - 1, 1);
+    assert.equal(copy.split("<style>\n\n.wrap {}</style>").length - 1, 1);
     assert.ok(!copy.includes("<link"));
   });
 
@@ -874,7 +863,7 @@ describe("stylesheet limits (#154)", () => {
         ...Array<string>(missing).fill('@import "missing.css";'),
         ...Array<string>(over).fill('@import "over.css";'),
         // An import with media conditions of a stylesheet with a "}" outside
-        // any block stays an import, after following that stylesheet's own.
+        // any block is left out, after following that stylesheet's own.
         ...Array<string>(stray).fill('@import "stray.css" screen;'),
         '@import "real.css";',
       ].join("\n");
@@ -892,8 +881,7 @@ describe("stylesheet limits (#154)", () => {
     };
     // Each of them counts, so real.css is past the limit and not read.
     const counted = await sheet("counted");
-    assert.ok(counted.endsWith(`\n@import url("${VAULT}Saved/real.css");`));
-    assert.ok(!counted.includes(".stray"));
+    assert.equal(counted.trim(), "");
     assert.deepEqual(ctx.reads, [
       "Saved/counted.css",
       "Saved/missing.css",
@@ -927,7 +915,7 @@ describe("stylesheet limits (#154)", () => {
     assert.equal(copy.querySelector("link")?.getAttribute("href"), "over.css");
     assert.deepEqual(
       [...copy.querySelectorAll("style")].map((style) => style.textContent),
-      [".small {}", `@import url("${VAULT}Saved/over.css"); .small {}`],
+      [".small {}", " .small {}"],
     );
     // Each file is read once, however often the page names it.
     assert.deepEqual(ctx.reads, ["Saved/over.css", "Saved/small.css"]);
@@ -955,7 +943,6 @@ async function everyPlace(css: string, files: Record<string, string>) {
     reads: string[];
     asked: string[];
     text: string;
-    texts: string[];
   }[] = [];
   const sheets = [`<style>${css}</style>`, '<link rel="stylesheet" href="sheet.css">'];
   const shadow = (sheet: string) =>
@@ -973,7 +960,6 @@ async function everyPlace(css: string, files: Record<string, string>) {
         reads: ctx.reads.filter((path) => path !== "Saved/sheet.css"),
         asked: [...new Set(ctx.asked)],
         text: root.querySelector("style")!.textContent,
-        texts: [...root.querySelectorAll("style")].map((style) => style.textContent),
       });
     }
   }
@@ -1041,40 +1027,25 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
 
   it("counts its URLs as made absolute, wherever the page has it", async () => {
     // At the limit, its text takes less than 1 % of it; past it, it stays a
-    // link or an import. What the page's <style> and the linked stylesheet
-    // add to their imports counts before it.
-    const kept = `@import url("${VAULT}Saved/${file}");`;
-    const places = [
-      {
-        place: "a link",
-        html: link(file),
-        files: {} as Record<string, string>,
-        room: LIMIT,
-        left: "<link",
-      },
-      {
-        place: "an import in a <style>",
-        html: `<style>@import "${file}";</style>`,
-        files: {},
-        room: LIMIT - (kept.length - `@import "${file}";`.length),
-        left: kept,
-      },
+    // link, or its import is left out. The text of a linked stylesheet counts
+    // before its imports.
+    const main = `@import "${file}";`;
+    for (const { place, html, files, room } of [
+      { place: "a link", html: link(file), files: {}, room: LIMIT },
+      { place: "an import in a <style>", html: `<style>${main}</style>`, files: {}, room: LIMIT },
       {
         place: "an import in a linked stylesheet",
         html: link("main.css"),
-        files: { "Saved/main.css": `@import "${file}";` },
-        room: LIMIT - kept.length,
-        left: kept,
+        files: { "Saved/main.css": main },
+        room: LIMIT - main.length,
       },
-    ];
-    for (const { place, html, files, room, left } of places) {
+    ]) {
       const fits = sheetOf(rule, copied, room);
       assert.ok(fits.length < LIMIT / 100, place);
       const copy = await prepare(html, context({ ...files, [`Saved/${file}`]: fits }));
       assert.equal(onlyStyle(copy)?.length, room, place);
-      assert.ok(!copy.includes(left), place);
       const over = context({ ...files, [`Saved/${file}`]: sheetOf(rule, copied, room + 1) });
-      assert.ok((await prepare(html, over)).includes(left), place);
+      assert.equal(onlyStyle(await prepare(html, over)) ?? "", "", place);
     }
   });
 
@@ -1097,12 +1068,16 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
     assert.equal(await linked(sheetOf(unit, copied, LIMIT + 1)), null);
   });
 
-  it("counts its imports that stay imports as the copy writes them", async () => {
-    // Imports of a file that is not a stylesheet, which stay imports.
-    const unit = '@import "c";';
-    const copied = `@import url("${VAULT}Saved/${folder}/c");`.length;
-    assert.equal(await linked(sheetOf(unit, copied, LIMIT)), LIMIT);
-    assert.equal(await linked(sheetOf(unit, copied, LIMIT + 1)), null);
+  it("counts what declares the layers of the imports that it leaves out", async () => {
+    // Imports of a file that is not a stylesheet, each shorter than what
+    // declares its layer in its place.
+    const unit = '@import"c"layer(m)print;';
+    const declared = "@media print {\n@layer m;\n}";
+    assert.ok(declared.length > unit.length);
+    const sheet = (length: number) =>
+      unit.repeat(1_000) + comment(length - 1_000 * declared.length);
+    assert.equal(await linked(sheet(LIMIT)), LIMIT);
+    assert.equal(await linked(sheet(LIMIT + 1)), null);
   });
 
   it("counts the text that closes it at its end", async () => {
@@ -1226,7 +1201,7 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
     assert.ok(rewritten > 0 && rewritten <= over.split("url(c)").length - 1, `${rewritten}`);
     assert.equal(looked("Saved/w.png"), 3);
     assert.equal(copy.split(link(file)).length - 1, 3);
-    const wrap = `<style>@import url("${VAULT}Saved/${file}"); w { b: url("${VAULT}Saved/w.png") }</style>`;
+    const wrap = `<style> w { b: url("${VAULT}Saved/w.png") }</style>`;
     assert.equal(copy.split(wrap).length - 1, 3);
   });
 
@@ -1258,7 +1233,7 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
     assert.equal(onlyStyle(copy), null);
   });
 
-  it("counts what copying a <style>'s imports writes, but not its own text or its URLs", async () => {
+  it("counts nothing for a <style>'s own text or its URLs", async () => {
     // A page in the folder. Its <style> keeps its URLs as written, which the
     // copy's <base> resolves as the page does, so 10,000 of them, which would
     // take 20 million characters made absolute, take nothing.
@@ -1267,18 +1242,6 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
     const urls = rule.repeat(10_000);
     assert.equal(onlyStyle(await prepare(`<style>@import "e.css";${urls}</style>`, ctx)), urls);
     assert.deepEqual(ctx.reads, [`Saved/${folder}/e.css`]);
-    // Its imports that stay imports count as the copy writes them: past the
-    // limit, they stay as written, and so does its text.
-    const unit = '@import "c";';
-    const each = `@import url("${VAULT}Saved/${folder}/c");`.length - unit.length;
-    const most = Math.floor(LIMIT / each);
-    const kept = `@import url("${VAULT}Saved/${folder}/c");`;
-    const style = (count: number) => `<style>${unit.repeat(count)}</style>`;
-    assert.equal(onlyStyle(await prepare(style(most), context({}, page))), kept.repeat(most));
-    assert.equal(
-      onlyStyle(await prepare(style(most + 1), context({}, page))),
-      unit.repeat(most + 1),
-    );
   });
 
   it("finds by name against its own base a <style> or a style attribute before a <base> that does not fit (#185)", async () => {
@@ -1375,38 +1338,26 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
     );
   });
 
-  it("finds by name the references of a <style> whose imports stay as written", async () => {
-    // Past the limit, as without imports, its references found by name change.
-    const page = `Saved/${folder}/page.html`;
-    const unit = '@import "c";';
-    const each = `@import url("${VAULT}Saved/${folder}/c");`.length - unit.length;
-    const ctx: PageContext = {
-      ...context({}, page),
-      exists: (path) => path !== `Saved/${folder}/f.png`,
-      locate: (linktext) => (linktext === "f.png" ? "Found/f.png" : null),
-    };
-    const imports = unit.repeat(Math.floor(LIMIT / each) + 1);
-    const text = onlyStyle(await prepare(`<style>${imports} p { b: url(f.png) }</style>`, ctx));
-    assert.equal(text, `${imports} p { b: url("${VAULT}Found/f.png") }`);
-  });
-
-  it("takes from the discard limit for a <style> whose imports would not fit", async () => {
+  it("takes from the discard limit for a <style> before a <base> whose URLs would not fit, and then leaves later ones as written", async () => {
     // Such a <style> reaches the room before preparing it stops, as a
     // stylesheet that stays a link does. Two of them spend the discard limit,
-    // after which the import of a small stylesheet in the next <style> stays
-    // an import; after one, it is copied. (A page's links come before its
-    // <style> elements.)
+    // after which the next <style> keeps its imports and URLs as written,
+    // apart from a reference found by name; after one, its import is copied.
     const page = `Saved/${folder}/page.html`;
-    const unit = '@import "c";';
-    const each = `@import url("${VAULT}Saved/${folder}/c");`.length - unit.length;
-    const style = `<style>${unit.repeat(Math.floor(LIMIT / each) + 1)}</style>`;
-    for (const [styles, fits] of [
-      [1, true],
-      [2, false],
+    const over = `<style>${rule.repeat(Math.floor(LIMIT / (copied - rule.length)) + 1)}</style>`;
+    const found = `p{b:url("${VAULT}Found/f.png")}`;
+    for (const [styles, text] of [
+      [1, `s{}${found}`],
+      [2, `@import "small.css";${found}`],
     ] as const) {
-      const ctx = context({ [`Saved/${folder}/small.css`]: "p{}" }, page);
-      const copy = await prepare(`${style.repeat(styles)}<style>@import "small.css";</style>`, ctx);
-      assert.equal(copy.includes("<style>p{}</style>"), fits, `${styles} <style> elements`);
+      const ctx: PageContext = {
+        ...context({ [`Saved/${folder}/small.css`]: "s{}" }, page),
+        exists: (path) => path !== `Saved/${folder}/f.png`,
+        locate: (linktext) => (linktext === "f.png" ? "Found/f.png" : null),
+      };
+      const html = `${over.repeat(styles)}<style>@import "small.css";p{b:url(f.png)}</style><base href="sub/">`;
+      const copy = await prepare(html, ctx);
+      assert.ok(copy.includes(`<style>${text}</style>`), `${styles} <style> elements`);
     }
   });
 
@@ -1419,13 +1370,14 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
       locate: (linktext) => (linktext === "f.png" ? "Found/f.png" : null),
     };
     const made = `a{b:url("${VAULT}Saved/${folder}/c")}`;
-    assert.deepEqual(await inlineStylesheet(rule.repeat(most), sheetUrl, ctx), [made.repeat(most)]);
+    assert.equal(await inlineStylesheet(rule.repeat(most), sheetUrl, ctx), made.repeat(most));
     // Past the limit, it is closed as CSS closes it, and its references found
     // by name change, as in a page's <style>.
     const over = rule.repeat(most + 1);
-    assert.deepEqual(await inlineStylesheet(`${over}p{b:url(f.png)}a{`, sheetUrl, ctx), [
+    assert.equal(
+      await inlineStylesheet(`${over}p{b:url(f.png)}a{`, sheetUrl, ctx),
       `${over}p{b:url("${VAULT}Found/f.png")}a{}`,
-    ]);
+    );
   });
 
   it("counts what finding the references of the page's own stylesheets by name adds (#184)", async () => {
@@ -1602,7 +1554,7 @@ describe("what serializing the copy adds to its stylesheets (#183)", () => {
         const html = `${tag}@import "s.css";</style>`;
         const copy = await prepare(html, ctx);
         assert.ok(copy.length <= html.length + LIMIT + 1_000, `${char}: ${copy.length}`);
-        return !copy.includes("@import");
+        return copy.includes("/*");
       };
       assert.equal(await copied("<svg><style>", most), true, char);
       assert.equal(await copied("<style>", most), true, char);
@@ -1617,20 +1569,6 @@ describe("what serializing the copy adds to its stylesheets (#183)", () => {
     const html = `<svg><style>@import "s.css";${own}</style></svg>`;
     const copy = await prepare(html, context({ "Saved/s.css": css }));
     assert.ok(copy.includes(`<style>${css}/*&amp;`));
-  });
-
-  it("counts the attributes that the <style> elements of a link copy as serialized", async () => {
-    // An import that stays an import after copied rules starts a <style> of
-    // its own (#152), each with the link's media.
-    const media = `"`.repeat(15_000);
-    const google = `@import url("https://fonts.googleapis.com/css2?family=A");`;
-    const css = `@import "s.css";${google}`.repeat(1_000);
-    const ctx = context({ "Saved/split.css": css, "Saved/s.css": "p {}" });
-    const html = `<link rel="stylesheet" media='${media}' href="split.css">`;
-    const copy = await prepare(html, ctx);
-    const styles = copy.split("<style media=").length - 1;
-    assert.ok(styles > 100 && styles <= LIMIT / (15_000 * 6) + 1, `${styles} <style> elements`);
-    assert.ok(copy.length <= html.length + LIMIT + 15_000 * 6 + 1_000, `${copy.length}`);
   });
 
   it("counts what keeps </style in a stylesheet's text", async () => {
@@ -1703,7 +1641,7 @@ describe("import conditions (#144, #151)", () => {
     ]) {
       const ctx = { ...context({ "real.css": "REAL{}" }), importSupports: true };
       const css = await inline(`@import "real.css" ${conditions};`, ctx);
-      assert.deepEqual(css, [result], conditions);
+      assert.equal(css, result, conditions);
       assert.deepEqual(ctx.reads, ["real.css"], conditions);
     }
   });
@@ -1713,16 +1651,21 @@ describe("import conditions (#144, #151)", () => {
       ...context({ "a.css": '@import "b.css" layer(inner) print; A{}', "b.css": "B{}" }),
       importSupports: true,
     };
-    assert.deepEqual(await inline('@import "a.css" layer(outer) supports(x: y);', ctx), [
+    assert.equal(
+      await inline('@import "a.css" layer(outer) supports(x: y);', ctx),
       "@supports (x: y) {\n@layer outer {\n@media print {\n@layer inner {\nB{}\n}\n} A{}\n}\n}",
-    ]);
+    );
   });
 
-  it("keeps imports that Chromium does not read as these, reading nothing", async () => {
-    for (const [conditions, importSupports] of [
+  it("leaves out imports that Chromium does not read as these, reading nothing", async () => {
+    for (const [conditions, importSupports, declared = ""] of [
       // Chromium 114 never applies an import with support conditions.
       ["supports(display: grid)", false],
-      ["layer(base) supports(display: grid) screen", false],
+      [
+        "layer(base) supports(display: grid) screen",
+        false,
+        "@media screen {\n@supports (display: grid) {\n@layer base;\n}\n}",
+      ],
       // No version of Chromium that Obsidian has applies a scoped import.
       ["scope(.card)", true],
       ["scope", true],
@@ -1732,11 +1675,7 @@ describe("import conditions (#144, #151)", () => {
       ["supports()", true],
     ] as const) {
       const ctx = { ...context({ "real.css": "REAL{}" }), importSupports };
-      assert.deepEqual(
-        await inline(`@import "real.css" ${conditions};`, ctx),
-        [`@import url("${VAULT}real.css") ${conditions};`],
-        conditions,
-      );
+      assert.equal(await inline(`@import "real.css" ${conditions};`, ctx), declared, conditions);
       assert.deepEqual(ctx.reads, [], conditions);
     }
   });
@@ -1765,17 +1704,14 @@ describe("import conditions (#144, #151)", () => {
       Object.defineProperty(window, "CSSImportRule", { configurable: true, value: rule });
       try {
         const ctx = context({ "real.css": "REAL{}" });
-        const [css] = await inline('@import "real.css" supports(a: b);', ctx);
+        const css = await inline('@import "real.css" supports(a: b);', ctx);
         assert.equal(css.startsWith("@supports"), inlined, String(rule));
       } finally {
         if (own) Object.defineProperty(window, "CSSImportRule", own);
         else Reflect.deleteProperty(window, "CSSImportRule");
       }
     }
-    const [css] = await inline(
-      '@import "real.css" supports(a: b);',
-      context({ "real.css": "R{}" }),
-    );
+    const css = await inline('@import "real.css" supports(a: b);', context({ "real.css": "R{}" }));
     assert.equal(css, "@supports (a: b) {\nR{}\n}");
   });
 
@@ -1788,291 +1724,90 @@ describe("import conditions (#144, #151)", () => {
       ],
       ['@import "real.css" /* layer */;', "REAL{}"],
     ])
-      assert.deepEqual(await inlineStylesheet(source, `${VAULT}main.css`, ctx), [result]);
+      assert.equal(await inlineStylesheet(source, `${VAULT}main.css`, ctx), result);
   });
 });
 
 describe("what inlining keeps of each stylesheet's context (#152)", () => {
-  const FONTS = "https://fonts.googleapis.com/css2?family=Roboto";
-  const FONTS2 = "https://fonts.googleapis.com/css2?family=Inter";
   const WEB = "https://example.com/x.css";
   const inline = (css: string, files: Record<string, string>, importSupports = true) =>
     inlineStylesheet(css, `${VAULT}main.css`, { ...context(files), importSupports });
 
-  it("starts a stylesheet at an import kept after an inlined stylesheet's rules, where its place matters", async () => {
-    const files = {
-      "a.css": "A{}",
-      "fonts.css": `@import url("${FONTS}"); F{}`,
-      "c.css": `@layer y; @import url("${FONTS}"); C{}`,
-      "d.css": `@charset "x"; @import url("${FONTS}"); D{}`,
-      "self.css": '@import "self.css"; S{}',
-      "comment.css": "/* nothing */",
-      "statements.css": "@layer a, b;",
-    };
-    for (const [css, sheets] of [
-      // An import of Google Fonts, which Obsidian's policy loads, and one
-      // into a layer, which it declares where it counts.
-      [`@import "a.css"; @import url("${FONTS}"); p {}`, ["A{} ", `@import url("${FONTS}"); p {}`]],
-      [
-        '@import "a.css"; @import "missing.css" layer(m);',
-        ["A{} ", `@import url("${VAULT}missing.css") layer(m);`],
-      ],
-      // And one with conditions that the viewer does not read, which may.
-      [
-        '@import "a.css"; @import "s.css" scope(.a); p {}',
-        ["A{} ", `@import url("${VAULT}s.css") scope(.a); p {}`],
-      ],
-      [
-        '@import "a.css"; @import "s.css" layer(a .b);',
-        ["A{} ", `@import url("${VAULT}s.css") layer(a .b);`],
-      ],
-      // Any other does nothing, whether it counts or not: it stays where it is.
-      [`@import "a.css"; @import url("${WEB}"); p {}`, [`A{} @import url("${WEB}"); p {}`]],
-      [
-        '@import "a.css"; @import url("https://fonts.googleapis.com.example.com/x.css");',
-        ['A{} @import url("https://fonts.googleapis.com.example.com/x.css");'],
-      ],
-      ['@import "a.css"; @import "self.css";', [`A{} @import url("${VAULT}self.css"); S{}`]],
-      ['@import "a.css"; @import "missing.css";', [`A{} @import url("${VAULT}missing.css");`]],
-      // One in an inlined stylesheet, after another's rules.
-      ['@import "a.css"; @import "fonts.css";', ["A{} ", `@import url("${FONTS}"); F{}`]],
-      // Before any rules, they stay together.
-      [`@import url("${FONTS}"); @import "a.css";`, [`@import url("${FONTS}"); A{}`]],
-      ['@layer x; @import "fonts.css";', [`@layer x; @import url("${FONTS}"); F{}`]],
-      [
-        `@charset "x"; @import url("${FONTS}"); @import "d.css";`,
-        [`@charset "x"; @import url("${FONTS}"); @charset "x"; @import url("${FONTS}"); D{}`],
-      ],
-      // So they do after a stylesheet with no rules, imported with
-      // conditions, which takes no block.
-      [
-        `@import "comment.css" screen; @import url("${FONTS}");`,
-        [`/* nothing */ @import url("${FONTS}");`],
-      ],
-      // An @layer statement after an import ends the imports, and so does one
-      // in a block.
-      [
-        `@import url("${FONTS}"); @import "c.css";`,
-        [`@import url("${FONTS}"); @layer y; `, `@import url("${FONTS}"); C{}`],
-      ],
-      [
-        `@import "statements.css" layer(t); @import url("${FONTS}");`,
-        ["@layer t {\n@layer a, b;\n} ", `@import url("${FONTS}");`],
-      ],
-      // Rules after a kept import go with it; another one after them starts
-      // another, and one right after it does not.
-      [
-        `@import "a.css"; @import url("${FONTS}"); @import url("${FONTS2}"); @import "a.css"; @import "fonts.css";`,
-        [
-          "A{} ",
-          `@import url("${FONTS}"); @import url("${FONTS2}"); A{} `,
-          `@import url("${FONTS}"); F{}`,
-        ],
-      ],
-    ] as const)
-      assert.deepEqual(await inline(css, files), sheets, css);
-  });
-
-  it("spends the limit of <style> elements only on imports that start one", async () => {
-    // More imports that stay where they are than the limit allows, then one
-    // that starts a stylesheet of its own.
-    const others = `@import url("${WEB}");`.repeat(STYLE_ELEMENT_LIMIT + 1);
-    const sheets = await inline(`@import "a.css"; ${others} @import url("${FONTS}");`, {
-      "a.css": "A{}",
-    });
-    assert.equal(sheets.length, 2);
-    assert.equal(sheets[1], `@import url("${FONTS}");`);
-  });
-
-  it("adds an import's conditions to the imports kept in its stylesheet", async () => {
-    for (const [fonts, conditions, sheets] of [
-      // A media query list, a layer, and support conditions, or more than one.
-      ["", "screen", [`@import url("${FONTS}") screen;@media screen {\n F{}\n}`]],
-      ["", "layer(theme)", [`@import url("${FONTS}") layer(theme);@layer theme {\n F{}\n}`]],
-      [
-        "layer(g)",
-        "layer(theme)",
-        [`@import url("${FONTS}") layer(theme.g);@layer theme {\n F{}\n}`],
-      ],
-      ["layer", "screen", [`@import url("${FONTS}") layer screen;@media screen {\n F{}\n}`]],
-      [
-        "supports(c: d) print",
-        "layer(theme) supports(a: b)",
-        [
-          `@import url("${FONTS}") layer(theme) supports((a: b) and (c: d)) print;@supports (a: b) {\n@layer theme {\n F{}\n}\n}`,
-        ],
-      ],
-      // An anonymous layer has no name for another rule to add to, and two
-      // media query lists no form for both: the import goes in the blocks,
-      // where it never counts, as before.
-      ["", "layer", [`@layer {\n@import url("${FONTS}"); F{}\n}`]],
-      ["layer", "layer(theme)", [`@layer theme {\n@import url("${FONTS}") layer; F{}\n}`]],
-      ["print", "screen", [`@media screen {\n@import url("${FONTS}") print; F{}\n}`]],
-      ["scope(.a)", "screen", [`@media screen {\n@import url("${FONTS}") scope(.a); F{}\n}`]],
-    ] as const) {
-      const files = { "fonts.css": `@import url("${FONTS}") ${fonts}; F{}`.replace(" ;", ";") };
-      assert.deepEqual(
-        await inline(`@import "fonts.css" ${conditions};`, files),
-        sheets,
-        conditions,
-      );
+  it("leaves out imports whose stylesheets do not load, in every place, and keeps the rest", async () => {
+    for (const kept of [`url(${WEB})`, '"missing.css" screen', '"notes.md" layer', '"http://["']) {
+      const css = `@import "a.css"; @import ${kept}; p { background: url(dot.png) }`;
+      for (const { place, byName, asked, text } of await everyPlace(css, {
+        "Saved/a.css": "a { b: c }",
+        "Saved/notes.md": "Private",
+      })) {
+        assert.match(text, /^a \{ b: c \} {2}p \{ background: url\([^)]*dot\.png"?\) \}$/, place);
+        if (byName) assert.ok(asked.includes("Saved/dot.png"), place);
+      }
     }
-    // Support conditions as written, also where the host never applies
-    // them, and an import whose place does not matter, which takes them too.
-    assert.deepEqual(
-      await inline(
-        '@import "x.css" screen;',
-        { "x.css": `@import url("${FONTS}") supports(a: b);\n@import url("${WEB}"); X{}` },
-        false,
-      ),
-      [
-        `@import url("${FONTS}") supports(a: b) screen;\n@import url("${WEB}") screen;@media screen {\n X{}\n}`,
-      ],
-    );
-    // A reference that does not resolve stays as written, in the blocks.
-    assert.deepEqual(
-      await inline('@import "bad.css" screen;', { "bad.css": '@import "http://[";' }),
-      ['@media screen {\n@import "http://[";\n}'],
-    );
   });
 
-  it("puts no block around text of only what CSS discards between rules", async () => {
-    // Two Google Fonts imports, each on a line of its own after a comment.
-    const fonts = `/* Fonts */\n@import url("${FONTS}");\n@import url("${FONTS2}");\n.t {}\n`;
-    assert.deepEqual(await inline('@import "fonts.css" screen;\np {}', { "fonts.css": fonts }), [
-      `/* Fonts */\n@import url("${FONTS}") screen;\n@import url("${FONTS2}") screen;@media screen {\n\n.t {}\n\n}\np {}`,
-    ]);
-    // Any rule takes one, as one that CSS allows among imports does.
-    assert.deepEqual(
-      await inline('@import "charset.css" screen;', { "charset.css": '@charset "x";' }),
-      ['@media screen {\n@charset "x";\n}'],
-    );
-  });
-
-  it("declares the layer of an import whose stylesheet declares none, as Chromium does", async () => {
-    for (const [empty, conditions, sheet] of [
-      ["", "layer(ra)", "@layer ra; @layer rb {\nB{}\n} @layer ra { E{} }"],
-      ["\n/* c */", "layer(ra)", "@layer ra;\n/* c */ @layer rb {\nB{}\n} @layer ra { E{} }"],
+  it("declares the named layer of an import where it is, whatever its stylesheet holds, as Chromium does", async () => {
+    const files = { "a.css": "A{}", "b.css": "B{}", "empty.css": "", "self.css": "" };
+    for (const [css, sheet] of [
+      // One that does not load, also after rules, where an import would not count.
+      [`@import url("${WEB}") layer(m);`, "@layer m;"],
+      ['@import "a.css"; @import "missing.css" layer(m); p {}', "A{} @layer m; p {}"],
+      ['@import "missing.css" layer(a.b) screen;', "@media screen {\n@layer a.b;\n}"],
       [
-        "",
-        "layer(ra) screen",
-        "@media screen {\n@layer ra;\n} @layer rb {\nB{}\n} @layer ra { E{} }",
+        '@import "missing.css" layer(m) supports(x: y) print;',
+        "@media print {\n@supports (x: y) {\n@layer m;\n}\n}",
       ],
+      // One that loads and holds nothing.
       [
-        "",
-        "layer(ra) supports(x: y)",
-        "@supports (x: y) {\n@layer ra;\n} @layer rb {\nB{}\n} @layer ra { E{} }",
+        '@import "empty.css" layer(ra); @import "b.css" layer(rb);',
+        "@layer ra {\n\n} @layer rb {\nB{}\n}",
       ],
       // An anonymous layer holds nothing that can be told apart.
-      ["", "layer", " @layer rb {\nB{}\n} @layer ra { E{} }"],
-      // A kept import declares the layer only where its own conditions hold,
-      // which they may not: a media query list, or support conditions.
-      [
-        `@import url("${WEB}") print;`,
-        "layer(ra)",
-        `@layer ra;@import url("${WEB}") layer(ra) print; @layer rb {\nB{}\n} @layer ra { E{} }`,
-      ],
-      [
-        `/* fonts */\n@import url("${FONTS}") supports(not (display: block));`,
-        "layer(ra)",
-        `@layer ra;/* fonts */\n@import url("${FONTS}") layer(ra) supports(not (display: block)); @layer rb {\nB{}\n} @layer ra { E{} }`,
-      ],
-      // One without them declares it, as text in a block does.
-      [
-        `@import url("${WEB}");`,
-        "layer(ra)",
-        `@import url("${WEB}") layer(ra); @layer rb {\nB{}\n} @layer ra { E{} }`,
-      ],
-      [
-        `@import url("${WEB}") layer(z);`,
-        "layer(ra) screen",
-        `@import url("${WEB}") layer(ra.z) screen; @layer rb {\nB{}\n} @layer ra { E{} }`,
-      ],
+      ['@import "missing.css" layer; @import "b.css" layer(rb);', " @layer rb {\nB{}\n}"],
     ] as const)
-      assert.deepEqual(
-        await inline(
-          `@import "empty.css" ${conditions}; @import "b.css" layer(rb); @layer ra { E{} }`,
-          { "empty.css": empty, "b.css": "B{}" },
-        ),
-        [sheet],
-        `${JSON.stringify(empty)} ${conditions}`,
+      assert.equal(await inline(css, files), sheet, css);
+  });
+
+  it("declares it inside the conditions of the imports around it", async () => {
+    for (const [conditions, sheet] of [
+      ["layer", "@layer {\n@media print {\n@layer m;\n} X{}\n}"],
+      ["layer(t)", "@layer t {\n@media print {\n@layer m;\n} X{}\n}"],
+      ["screen", "@media screen {\n@media print {\n@layer m;\n} X{}\n}"],
+    ] as const)
+      assert.equal(
+        await inline(`@import "x.css" ${conditions};`, {
+          "x.css": `@import url("${WEB}") layer(m) print; X{}`,
+        }),
+        sheet,
+        conditions,
       );
-    // Chromium 114 never applies an import with support conditions, whatever they say.
-    assert.deepEqual(
-      await inline(
-        '@import "x.css" layer(ra);',
-        { "x.css": `@import url("${WEB}") supports(display: block);` },
-        false,
-      ),
-      [`@layer ra;@import url("${WEB}") layer(ra) supports(display: block);`],
-    );
   });
 
-  it("stops later imports with the @layer statement, as CSS does", async () => {
-    const files = { "empty.css": "" };
-    for (const [css, sheets] of [
-      // A statement after an import ends the imports, and one in a block ends them all.
-      [
-        `@import url("${WEB}"); @import "empty.css" layer(a); @import url("${FONTS}");`,
-        [`@import url("${WEB}"); @layer a; `, `@import url("${FONTS}");`],
-      ],
-      [
-        `@import "empty.css" layer(a) screen; @import url("${FONTS}");`,
-        ["@media screen {\n@layer a;\n} ", `@import url("${FONTS}");`],
-      ],
-      // Before any import, it ends none.
-      [
-        `@import "empty.css" layer(a); @import url("${FONTS}");`,
-        [`@layer a; @import url("${FONTS}");`],
-      ],
-    ] as const)
-      assert.deepEqual(await inline(css, files), sheets, css);
-  });
-
-  it("keeps what it adds for conditions within the text limit, and adds one block past it", async () => {
-    // Twenty kept imports, each of which would take a media query list of a
-    // million characters: one block takes it once.
+  it("keeps what it adds for conditions within the text limit", async () => {
     const media = `screen${", print".repeat(150_000)}`;
-    const imports = `@import url("${FONTS}");\n`.repeat(20);
-    const [css, ...more] = await inline(`@import "x.css" ${media};`, { "x.css": `${imports}X{}` });
-    assert.deepEqual(more, []);
-    assert.equal(css, `@media ${media} {\n${imports}X{}\n}`);
-    // Its block counts, so a stylesheet that would have fit after it no longer does.
+    // The block counts, so a stylesheet that would have fit after it no longer does.
     const big = "a{}".repeat((STYLESHEET_TEXT_LIMIT - 500_000) / 3);
-    const both = await inline(`@import "x.css" ${media}; @import "big.css";`, {
-      "x.css": "X{}",
-      "big.css": big,
-    });
-    assert.deepEqual(both, [`@media ${media} {\nX{}\n} @import url("${VAULT}big.css");`]);
-    // What other stylesheets took is no longer room for conditions: after
-    // one that leaves half a million characters, twenty imports that would
-    // each take a list of 100,000 take one block, which fits.
-    const short = `screen${", print".repeat(15_000)}`;
-    const [after, ...rest] = await inline(`@import "big.css"; @import "x.css" ${short};`, {
-      "x.css": `${imports}X{}`,
-      "big.css": big,
-    });
-    assert.deepEqual(rest, []);
-    assert.equal(after.slice(big.length), ` @media ${short} {\n${imports}X{}\n}`);
-    // With no room even for that block, the import stays an import.
-    const huge = `screen${", print".repeat(STYLESHEET_TEXT_LIMIT / 7)}`;
-    assert.deepEqual(await inline(`@import "x.css" ${huge};`, { "x.css": "X{}" }), [
-      `@import url("${VAULT}x.css") ${huge};`,
-    ]);
+    const files = { "x.css": "X{}", "big.css": big };
+    assert.equal(
+      await inline(`@import "x.css" ${media}; @import "big.css";`, files),
+      `@media ${media} {\nX{}\n} `,
+    );
+    // With no room for the block, the import leaves only its layer.
+    const both = await inline(`@import "big.css"; @import "x.css" layer(l) ${media};`, files);
+    assert.equal(both.slice(big.length), ` @media ${media} {\n@layer l;\n}`);
   });
 
-  it("puts each stylesheet in a <style> of the element's own, which keeps the last", async () => {
+  it("puts a link's stylesheet in one <style> with the link's media and title, and keeps a <style>'s attributes", async () => {
     const ctx = context({
       "Saved/a.css": "A{}",
-      "Saved/sheet.css": `@import "a.css"; @import url(${FONTS}); L{}`,
+      "Saved/sheet.css": `@import "a.css"; @import url(${WEB}) layer(w); L{}`,
     });
     const page = parse(
       await prepare(
         [
-          `<style id="own" class="c" media="screen" title="Set">@import "a.css"; @import url(${FONTS}); p {}</style>`,
+          `<style id="own" class="c" media="screen" title="Set">@import "a.css"; @import url(${WEB}); p {}</style>`,
           '<link rel="stylesheet" href="sheet.css" media="print" title="Set" id="link" type="text/css; charset=utf-8">',
-          // Chromium 114 applies an SVG <style> only with a lowercase type.
-          `<svg><style type="TEXT/CSS">@import "a.css"; @import url(${FONTS}); q {}</style></svg>`,
+          `<svg><style type="TEXT/CSS">@import "a.css"; @import url(${WEB}); q {}</style></svg>`,
         ].join(""),
         ctx,
       ),
@@ -2082,47 +1817,15 @@ describe("what inlining keeps of each stylesheet's context (#152)", () => {
       attributes: [...style.attributes].map(({ name, value }) => `${name}=${value}`),
       text: style.textContent,
     }));
-    const kept = `@import url("${FONTS}");`;
     assert.deepEqual(styles, [
-      { svg: false, attributes: ["media=screen", "title=Set"], text: "A{} " },
       {
         svg: false,
         attributes: ["id=own", "class=c", "media=screen", "title=Set"],
-        text: `${kept} p {}`,
+        text: "A{}  p {}",
       },
-      { svg: false, attributes: ["media=print", "title=Set"], text: "A{} " },
-      { svg: false, attributes: ["media=print", "title=Set"], text: `${kept} L{}` },
-      { svg: true, attributes: ["type=TEXT/CSS"], text: "A{} " },
-      { svg: true, attributes: ["type=TEXT/CSS"], text: `${kept} q {}` },
+      { svg: false, attributes: ["media=print", "title=Set"], text: "A{} @layer w; L{}" },
+      { svg: true, attributes: ["type=TEXT/CSS"], text: "A{}  q {}" },
     ]);
-    // A repeat of the link gets the same stylesheets, prepared once (#154).
-    const repeat = context({
-      "Saved/a.css": "A{}",
-      "Saved/sheet.css": `@import "a.css"; @import url(${FONTS});`,
-    });
-    const link = '<link rel="stylesheet" href="sheet.css">';
-    const copy = parse(await prepare(link + link, repeat));
-    assert.deepEqual(
-      [...copy.querySelectorAll("style")].map((style) => style.textContent),
-      ["A{} ", kept, "A{} ", kept],
-    );
-    assert.deepEqual(repeat.reads, ["Saved/sheet.css", "Saved/a.css"]);
-  });
-
-  it("keeps a kept import after an inlined one in every place, and looks files up alike", async () => {
-    for (const [kept, count] of [
-      [FONTS, 2],
-      [WEB, 1],
-    ] as const) {
-      const css = `@import "a.css"; @import url(${kept}); p { background: url(dot.png) }`;
-      for (const { place, byName, texts, asked } of await everyPlace(css, {
-        "Saved/a.css": "a { background: url(dot.png) }",
-      })) {
-        assert.equal(texts.length, count, place);
-        assert.ok(texts.at(-1)!.includes(`@import url("${kept}");`), place);
-        assert.deepEqual(asked, byName ? ["Saved/dot.png"] : [], place);
-      }
-    }
   });
 
   it("turns <!-- and --> between a stylesheet file's rules into spaces, which a block keeps", async () => {
@@ -2130,17 +1833,20 @@ describe("what inlining keeps of each stylesheet's context (#152)", () => {
       "old.css": '<!-- p { color: green } --> a { b: "<!--" } <!--',
       "open.css": "<!-- p { color: green } --> a {",
     };
-    assert.deepEqual(await inline('@import "old.css" screen;', files), [
+    assert.equal(
+      await inline('@import "old.css" screen;', files),
       '@media screen {\n  p { color: green }   a { b: "<!--" }  \n}',
-    ]);
+    );
     // Also in a file that CSS closes at its end.
-    assert.deepEqual(await inline('@import "open.css" screen;', files), [
+    assert.equal(
+      await inline('@import "open.css" screen;', files),
       "@media screen {\n  p { color: green }   a {}\n}",
-    ]);
+    );
     // The importing stylesheet's own stay, where CSS discards them.
-    assert.deepEqual(await inline('<!-- @import "old.css"; -->', files), [
+    assert.equal(
+      await inline('<!-- @import "old.css"; -->', files),
       '<!--   p { color: green }   a { b: "<!--" }   -->',
-    ]);
+    );
   });
 });
 
@@ -2202,25 +1908,24 @@ describe("the end of an imported stylesheet (#139)", () => {
     }
   });
 
-  it("closes a sheet inside @media, and keeps one with a } outside any block an import", async () => {
+  it("closes a sheet inside @media, and leaves out one with a } outside any block", async () => {
     const ctx = context({
       "a.css": "a {",
       "stray.css": "} x {}",
       "outer.css": '@import "stray.css";',
     });
     const inline = (css: string) => inlineStylesheet(css, `${VAULT}main.css`, ctx);
-    assert.deepEqual(await inline('@import "a.css" screen; p {}'), [
-      "@media screen {\na {}\n} p {}",
-    ]);
+    assert.equal(await inline('@import "a.css" screen; p {}'), "@media screen {\na {}\n} p {}");
     // Inside @media, the stray "}" would end the block, and the block's own
     // "}" would take the next rule. So would it in the other block forms (#151).
     for (const sheet of ["stray.css", "outer.css"])
       for (const conditions of ["screen", "layer", "layer(a)", "supports(a: b)"])
-        assert.deepEqual(await inline(`@import "${sheet}" ${conditions}; p {}`), [
-          `@import url("${VAULT}${sheet}") ${conditions}; p {}`,
-        ]);
+        assert.equal(
+          await inline(`@import "${sheet}" ${conditions}; p {}`),
+          `${conditions === "layer(a)" ? "@layer a;" : ""} p {}`,
+        );
     // At the top level, it is part of a rule's prelude, as in the sheet itself.
-    assert.deepEqual(await inline('@import "outer.css"; p {}'), ["} x {} p {}"]);
+    assert.equal(await inline('@import "outer.css"; p {}'), "} x {} p {}");
   });
 });
 
@@ -2232,7 +1937,7 @@ describe("the end of a page's own stylesheet (#155)", () => {
       assert.deepEqual({ reads, text }, { reads: ["Saved/a.css"], text: "A{}" }, place);
     }
     const ctx = context({ "Saved/a.css": "A{}" });
-    assert.deepEqual(await inlineStylesheet('@import "a.css"', ctx.pageUrl, ctx), ["A{}"]);
+    assert.equal(await inlineStylesheet('@import "a.css"', ctx.pageUrl, ctx), "A{}");
   });
 
   it("resolves an unquoted URL at the end of a linked stylesheet against that stylesheet", async () => {
@@ -2291,7 +1996,7 @@ describe("strings that image-set() takes as URLs (#179)", () => {
 
   it("makes them absolute against their stylesheet, keeping them strings", async () => {
     assert.equal(absoluteUrls(css, sheetUrl), absolute);
-    assert.deepEqual(await inlineStylesheet(css, sheetUrl, context({})), [absolute]);
+    assert.equal(await inlineStylesheet(css, sheetUrl, context({})), absolute);
   });
 
   it("makes them absolute in every place that a page links or imports a stylesheet, and finds their files by name", async () => {
@@ -3222,15 +2927,16 @@ describe("inlineStylesheet", () => {
       `${VAULT}Mirror/index.css`,
       ctx,
     );
-    assert.deepEqual(css, [
+    assert.equal(
+      css,
       `@font-face { font-family: X; src: url("${VAULT}Mirror/css/x.woff2") }\nbody { background: url("${VAULT}Mirror/css/bg.png") }\nh1 { color: red }`,
-    ]);
+    );
   });
 
   it("wraps an import with media conditions in @media", async () => {
     const ctx = context({ "print.css": "body { color: black }" });
     const css = await inlineStylesheet(`@import "print.css" print;`, `${VAULT}main.css`, ctx);
-    assert.deepEqual(css, ["@media print {\nbody { color: black }\n}"]);
+    assert.equal(css, "@media print {\nbody { color: black }\n}");
   });
 
   it("keeps the end of an import's media list as written", async () => {
@@ -3238,33 +2944,20 @@ describe("inlineStylesheet", () => {
     const ctx = context({ "print.css": "body { color: black }" });
     for (const [source, result] of [
       ['@import "print.css" "bad\n;', '@media "bad\n {\nbody { color: black }\n}'],
-      [
-        '@import "https://example.com/x.css" "bad\n;',
-        '@import url("https://example.com/x.css") "bad\n;',
-      ],
-      [
-        '@import "https://example.com/x.css" screen\\ ;',
-        '@import url("https://example.com/x.css") screen\\ ;',
-      ],
-      // Only CSS whitespace is trimmed at the start: U+00A0 and U+FEFF are name characters.
-      [
-        '@import "https://example.com/x.css"  ﻿url("x.png");',
-        '@import url("https://example.com/x.css")  ﻿url("x.png");',
-      ],
+      ['@import "print.css" screen\\ ;', "@media screen\\  {\nbody { color: black }\n}"],
     ])
-      assert.deepEqual(await inlineStylesheet(source, `${VAULT}main.css`, ctx), [result]);
+      assert.equal(await inlineStylesheet(source, `${VAULT}main.css`, ctx), result);
   });
 
-  it("leaves imports it cannot inline as absolute imports", async () => {
+  it("leaves out imports whose stylesheets it cannot take in", async () => {
     const ctx = context({});
     const css = await inlineStylesheet(
       `@import "missing.css";\n@import url(https://example.com/x.css);\n@import "scoped.css" scope(.card);`,
       `${VAULT}main.css`,
       ctx,
     );
-    assert.deepEqual(css, [
-      `@import url("${VAULT}missing.css");\n@import url("https://example.com/x.css");\n@import url("${VAULT}scoped.css") scope(.card);`,
-    ]);
+    assert.equal(css, "\n\n");
+    assert.deepEqual(ctx.reads, ["missing.css"]);
   });
 
   it("stops at an import cycle", async () => {
@@ -3273,7 +2966,7 @@ describe("inlineStylesheet", () => {
       "b.css": `@import "a.css"; b { x: 2 }`,
     });
     const css = await inlineStylesheet(`@import "a.css";`, `${VAULT}main.css`, ctx);
-    assert.deepEqual(css, [`@import url("${VAULT}a.css"); b { x: 2 } a { x: 1 }`]);
+    assert.equal(css, " b { x: 2 } a { x: 1 }");
   });
 
   it("never reads outside the vault", async () => {
@@ -3282,7 +2975,7 @@ describe("inlineStylesheet", () => {
     assert.deepEqual(ctx.reads, []);
   });
 
-  it("leaves an import whose file cannot be read as an absolute import, as a missing one", async () => {
+  it("leaves out an import whose file cannot be read, as a missing one", async () => {
     const ctx: PageContext = {
       ...context({}),
       read: () => Promise.reject(new Error("synthetic read failure")),
@@ -3292,18 +2985,17 @@ describe("inlineStylesheet", () => {
       `${VAULT}main.css`,
       ctx,
     );
-    assert.deepEqual(css, [`@import url("${VAULT}unreadable.css"); a { x: 1 }`]);
+    assert.equal(css, " a { x: 1 }");
   });
 
-  it("reads only CSS files, and leaves imports of other files as absolute imports", async () => {
+  it("reads only CSS files, and leaves out imports of other files", async () => {
     const ctx = context({ "notes.md": "Private text", "Upper.CSS": "a { x: 1 }" });
     const css = await inlineStylesheet(
       `@import "notes.md";\n@import "Upper.CSS";`,
       `${VAULT}main.css`,
       ctx,
     );
-    // The kept import comes before the inlined text, so it stays one stylesheet.
-    assert.deepEqual(css, [`@import url("${VAULT}notes.md");\na { x: 1 }`]);
+    assert.equal(css, "\na { x: 1 }");
     assert.deepEqual(ctx.reads, ["Upper.CSS"]);
   });
 });
@@ -3384,10 +3076,7 @@ describe("preparePage", () => {
       [...page.querySelectorAll("link")].map((link) => link.getAttribute("href")),
       ["unreadable.css"],
     );
-    assert.equal(
-      page.querySelector("style")?.textContent,
-      `@import url("${VAULT}Saved/unreadable.css"); p { margin: 0 }`,
-    );
+    assert.equal(page.querySelector("style")?.textContent, " p { margin: 0 }");
   });
 
   it("prepares a page whose CSS escapes name no character, in each place it reads CSS", async () => {
@@ -3408,11 +3097,8 @@ describe("preparePage", () => {
     const [policy, base] = [...page.head.children];
     assert.equal(policy.getAttribute("content"), pagePolicy(VAULT));
     assert.equal(base.getAttribute("href"), ctx.pageUrl);
-    // The import stays one, made absolute; the URL keeps its text (#177).
-    assert.equal(
-      page.querySelector("style")?.textContent,
-      `@import url("${VAULT}Saved/%EF%BF%BD.css"); p { background: url(\\110000.png) }`,
-    );
+    // The import, of no stylesheet, leaves nothing; the URL keeps its text (#177).
+    assert.equal(page.querySelector("style")?.textContent, " p { background: url(\\110000.png) }");
     assert.deepEqual(asked, ["Saved/\uFFFD.css", "Saved/\uFFFD.png", "Saved/\uFFFD.png"]);
   });
 
@@ -3463,6 +3149,20 @@ describe("preparePage", () => {
     const page = parse(await prepare(html, context({})));
     assert.equal(page.querySelectorAll('meta[http-equiv=" Refresh "]').length, 0);
     assert.equal(page.querySelectorAll('meta[http-equiv="content-type"]').length, 1);
+  });
+
+  it("removes what has Chromium look up or connect to the servers that a page names (#252)", async () => {
+    const hints = [
+      '<link rel="preconnect" href="https://a.example">',
+      '<link rel="x DNS-Prefetch" href="https://b.example">',
+    ].join("");
+    const html = `<meta http-equiv="X-DNS-Prefetch-Control" content="on">${hints}<link rel="icon" href="icon.png"><div><template shadowrootmode="open">${hints}</template></div>`;
+    const page = parse(await prepare(html, context({})));
+    assert.equal(page.querySelectorAll('meta[http-equiv="X-DNS-Prefetch-Control"]').length, 0);
+    const hrefs = (root: ParentNode) =>
+      [...root.querySelectorAll("link")].map((link) => link.getAttribute("href"));
+    assert.deepEqual(hrefs(page), [null, null, "icon.png"]);
+    assert.deepEqual(hrefs(page.querySelector("template")!.content), [null, null]);
   });
 
   it("declares the page's shadow roots open, also nested ones", async () => {

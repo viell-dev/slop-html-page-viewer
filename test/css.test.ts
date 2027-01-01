@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  cssDeclarationsEnd,
-  cssEnd,
-  cssImports,
-  cssReferences,
-  cssTokens,
-  importStop,
-} from "../src/css";
+import { cssDeclarationsEnd, cssEnd, cssImports, cssReferences, cssTokens } from "../src/css";
 
 it("keeps malformed quoted functions and subsequent literal strings separate", () => {
   for (const css of [
@@ -260,42 +253,6 @@ describe("import conditions (#144, #151)", () => {
       " layer(a/**/ .b)",
     ])
       assert.equal(conditions(css), null, JSON.stringify(css));
-  });
-});
-
-describe("what a stylesheet's text keeps later imports from (#152)", () => {
-  const stop = (css: string) => importStop(cssTokens(css), 0, css.length);
-
-  it("tells text that imports may follow from text that keeps them from counting", () => {
-    for (const css of ["", " /* a */ <!-- -->"])
-      assert.equal(stop(css), "blank", JSON.stringify(css));
-    for (const css of [
-      '@charset "utf-8";',
-      "@supports-condition --x { (a: b) }",
-      " /**/ @charset 'x';",
-    ])
-      assert.equal(stop(css), "none", JSON.stringify(css));
-    for (const css of ["@layer a;", "@layer a, b; @charset 'x';"])
-      assert.equal(stop(css), "after-import", JSON.stringify(css));
-    for (const css of [
-      "a {}",
-      "@layer a {}",
-      "@layer a; b {}",
-      "@media print {}",
-      "@namespace x url(y);",
-      "@unknown;",
-    ])
-      assert.equal(stop(css), "all", JSON.stringify(css));
-  });
-
-  it("reads only the range it is given", () => {
-    const css = '@layer a; @import "x.css"; b {}';
-    const tokens = cssTokens(css);
-    const first = cssImports(css, tokens)[0];
-    assert.equal(importStop(tokens, 0, first.start), "after-import");
-    assert.equal(importStop(tokens, first.end, css.length), "all");
-    assert.equal(importStop(tokens, first.start, first.end), "none");
-    assert.equal(importStop(tokens, first.end, first.end + 1), "blank");
   });
 });
 

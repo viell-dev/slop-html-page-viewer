@@ -52,7 +52,6 @@ const { preparePage, absoluteUrls, inlineStylesheet, cssTokens } =
 const base = "app://vault-id/vault/";
 const rule =
   'a.card:hover { color: red; background: url(img.png); content: "example"; } /* ordinary comment */\n';
-const copyFiles = { size: () => 1, readBinary: async () => new Uint8Array([1]).buffer };
 const sizes = [300_000, 4_000_000];
 
 function cases(size) {
@@ -65,8 +64,7 @@ function cases(size) {
       absoluteUrls: () => absoluteUrls(css, base + "site.css"),
       inlineStylesheet: () => inlineStylesheet(css, base + "site.css", ctx),
       "linked preparePage": () => preparePage(linked, ctx),
-      "linked + copyFiles": () => preparePage(linked, ctx, { copyFiles }),
-      "<style> + copyFiles": () => preparePage(`<style>${css}</style>`, ctx, { copyFiles }),
+      "<style> preparePage": () => preparePage(`<style>${css}</style>`, ctx),
     },
   };
 }

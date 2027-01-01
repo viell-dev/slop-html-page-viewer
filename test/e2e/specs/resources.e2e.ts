@@ -583,9 +583,8 @@ describe("A page's local files in Obsidian", function () {
   describe("with stylesheet imports (#136, #139, #144, #151, #152, #155)", function () {
     const green = "rgb(46, 125, 50)";
     const red = "rgb(198, 40, 40)";
-    // A web stylesheet, which the copy's policy refuses: an import's
-    // CSSImportRule shows whether it counts. Chromium refuses the port too, so
-    // that the served page needs no network.
+    // A web stylesheet, which the copy leaves out. Chromium refuses the port,
+    // so that the served page needs no network.
     const web = "http://127.0.0.1:9";
     // Each case's paragraph, and the styles that its stylesheets give it.
     const styles = [
@@ -619,19 +618,19 @@ describe("A page's local files in Obsidian", function () {
       // a layer name with a comment beside its dot is still one.
       `<style>@import "Import rules/empty.css" layer(ea); @import "Import rules/empty b.css" layer(eb); @layer ea { #empty { color: ${red} } }</style>`,
       `<style>@import "Import rules/comment name.css" layer(cm/**/.x);</style>`,
-      // So does one that holds only a kept import whose own conditions do not
+      // So does one that holds only an import whose own conditions do not
       // hold: a media query that does not match, or, on Chromium 114, any
       // support conditions.
       `<style>@import "Import rules/print only.css" layer(pa); @import "Import rules/print only b.css" layer(pb); @layer pa { #printonly { color: ${red} } }</style>`,
       `<style>@import "Import rules/supports only.css" layer(sa); @import "Import rules/supports only b.css" layer(sb); @layer sa { #supportsonly { color: ${red} } }</style>`,
-      // #152: imports that stay imports count after an inlined stylesheet's
-      // rules, and inside a stylesheet imported with a media query list, whose
-      // "<!--" and "-->" between rules start none. The one into a layer
-      // declares it, so its place matters, as that of Google Fonts would. An
-      // SVG <style> applies on Chromium 114 only with a lowercase type, which
-      // the stylesheet split from it keeps.
-      `<style>@import "Import rules/local.css"; @import url("${web}/kept.css") layer(kept);</style>`,
-      `<svg width="0" height="0"><style type="TEXT/CSS">@import "Import rules/svg a.css"; @import url("${web}/svg.css") layer(svgk); #svgown { color: ${green} }</style></svg>`,
+      // #152: an import whose stylesheet does not load, from the web or
+      // missing, still declares its layer where it is, also after an inlined
+      // stylesheet's rules, and inside an anonymous layer. The rules after
+      // one apply, and "<!--" and "-->" between the rules of a stylesheet
+      // imported with a media query list start none.
+      `<style>@import "Import rules/local.css"; @import url("${web}/late.css") layer(la); @import "Import rules/after.css" layer(lb); @layer la { #after { color: ${red} } }</style>`,
+      `<style>@import "Import rules/nested.css" layer;</style>`,
+      `<svg width="0" height="0"><style type="TEXT/CSS">@import "Import rules/svg a.css"; @import url("${web}/svg.css"); #svgown { color: ${green} }</style></svg>`,
       `<style>@import "Import rules/web fonts.css" screen;</style>`,
       `<style>@import "Import rules/markers.css" screen;</style>`,
       // #155: the page's own stylesheets end where CSS ends them too. A linked
@@ -648,6 +647,7 @@ describe("A page's local files in Obsidian", function () {
         ...["linktail", "styletail", "urltail", "ordered", "declared", "conditional"],
         ...["supported", "unsupported", "local", "webfonts", "markers", "empty"],
         ...["commentname", "svgown", "svgimported", "printonly", "supportsonly"],
+        ...["after", "nested"],
       ]
         .map((id) => `<p id="${id}">${id}</p>`)
         .join("") + `<div class="scope"><p id="scoped">scoped</p></div>`;
@@ -673,6 +673,8 @@ describe("A page's local files in Obsidian", function () {
       "Import rules/unsupported.css": `#unsupported { color: ${green} }`,
       "Import rules/scoped.css": `#scoped { color: ${green} }`,
       "Import rules/local.css": `#local { color: ${green} }`,
+      "Import rules/after.css": `#after { color: ${green} }`,
+      "Import rules/nested.css": `@import url("${web}/nested.css") layer(na); @layer nb { #nested { color: ${green} } } @layer na { #nested { color: ${red} } }`,
       "Import rules/web fonts.css": `@import url("${web}/fonts.css"); #webfonts { color: ${green} }`,
       "Import rules/markers.css": `<!-- #markers { color: ${green} } -->`,
       "Import rules/empty.css": "",
@@ -706,9 +708,7 @@ describe("A page's local files in Obsidian", function () {
 
     /**
      * The colors, generated content, and background images of the page's
-     * paragraphs, and its shadow root's, and the imports that count in each:
-     * the file names of their URLs, with their media query lists. Run inside
-     * the frame.
+     * paragraphs, and its shadow root's. Run inside the frame.
      */
     function read() {
       const tree = (root: Document | ShadowRoot) =>
@@ -722,31 +722,9 @@ describe("A page's local files in Obsidian", function () {
             },
           ]),
         );
-      const imports = (root: Document | ShadowRoot) => {
-        const found: string[] = [];
-        const visit = (sheet: CSSStyleSheet) => {
-          let rules: CSSRuleList;
-          try {
-            rules = sheet.cssRules;
-          } catch {
-            // Another origin's stylesheet, whose rules a page cannot read.
-            return;
-          }
-          for (const rule of rules) {
-            if (!(rule instanceof CSSImportRule)) continue;
-            const media = rule.media.mediaText;
-            found.push(`${rule.href.replace(/^.*\//, "")}${media ? ` ${media}` : ""}`);
-            if (rule.styleSheet) visit(rule.styleSheet);
-          }
-        };
-        for (const sheet of root.styleSheets) visit(sheet);
-        return found.sort();
-      };
-      const shadow = document.querySelector("#host")!.shadowRoot!;
       return {
         page: tree(document),
-        shadow: tree(shadow),
-        imports: [imports(document), imports(shadow)],
+        shadow: tree(document.querySelector("#host")!.shadowRoot!),
       };
     }
 
@@ -781,6 +759,8 @@ describe("A page's local files in Obsidian", function () {
         commentname: root.commentname.color,
         printonly: root.printonly.color,
         supportsonly: root.supportsonly.color,
+        after: root.after.color,
+        nested: root.nested.color,
         svgown: root.svgown.color === plain ? "not applied" : root.svgown.color,
         svgimported: root.svgimported.color === plain ? "not applied" : root.svgimported.color,
       }));
@@ -835,62 +815,23 @@ describe("A page's local files in Obsidian", function () {
         commentname: green,
         printonly: green,
         supportsonly: green,
+        after: green,
+        nested: green,
         svgown: svgTypeAnyCase ? green : "not applied",
         svgimported: svgTypeAnyCase ? green : "not applied",
       };
     }
 
-    /**
-     * The imports that count in the viewer, in the document and in its shadow
-     * root alike: the web ones, the inner one with its importer's media query
-     * list (#152), and the vault ones that stay imports, which Obsidian's
-     * policy does not load into the page: the missing file, the scoped
-     * import, and on Chromium 114, which reads support conditions as a media
-     * query, the ones with support conditions (#151).
-     */
-    function counted() {
-      const imports = [
-        "fonts.css screen",
-        "kept.css",
-        "missing.css",
-        "scoped.css scope(.scope)",
-        // The kept imports of the stylesheets imported into layers.
-        "p.css print",
-        importSupports ? "s.css" : "s.css supports(display: block)",
-        // Only where the SVG <style> applies.
-        ...(svgTypeAnyCase ? ["svg.css"] : []),
-        ...(importSupports
-          ? []
-          : [
-              "supported.css supports(display: grid)",
-              "unsupported.css supports(display: nonsense)",
-            ]),
-      ].sort();
-      return [imports, imports];
-    }
-
     it("is measured against what Chromium shows of the same page outside Obsidian", async function () {
       const chromium = await inServedPage(files, "Import rules.html", () => browser.execute(read));
-      // Served, the inner web import counts inside its importer's stylesheet.
-      const web = (imports: string[]) =>
-        imports.filter((name) => name === "fonts.css" || name === "kept.css");
-      expect({ cases: cases(chromium), imports: chromium.imports.map(web) }).toEqual({
-        cases: [expected(), expected()],
-        imports: [
-          ["fonts.css", "kept.css"],
-          ["fonts.css", "kept.css"],
-        ],
-      });
+      expect(cases(chromium)).toEqual([expected(), expected()]);
     });
 
     it("applies only the imports that CSS applies, and the rules after them", async function () {
       await openInActiveTab("Import rules.html");
       await waitForPage();
       const result = await inViewerFrame(() => browser.execute(read));
-      expect({ cases: cases(result), imports: result.imports }).toEqual({
-        cases: [expected(), expected()],
-        imports: counted(),
-      });
+      expect(cases(result)).toEqual([expected(), expected()]);
     });
   });
 
@@ -2203,10 +2144,11 @@ describe("A page's local files in Obsidian", function () {
       ...["framed.png"],
     ];
     const image = (src: string) => `<img src="${src}" alt="" width="64" height="64">`;
-    const files = (web: string, preconnect: string): Record<string, string | Buffer> => ({
+    const files = (web: string): Record<string, string | Buffer> => ({
       "Saved/Web files.html": [
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Web files</title>`,
-        `<link rel="preconnect" href="${preconnect}"><link rel="stylesheet" href="${web}/link.css">`,
+        `<meta http-equiv="x-dns-prefetch-control" content="on"><link rel="preconnect" href="${web}">`,
+        `<link rel="dns-prefetch" href="${web}"><link rel="stylesheet" href="${web}/link.css">`,
         `<link rel="preload" as="image" href="${web}/preload.png">`,
         `<link rel="prefetch" href="${web}/prefetch.png">`,
         `<style>@import url("${web}/import.css");`,
@@ -2264,33 +2206,26 @@ describe("A page's local files in Obsidian", function () {
     }
 
     let web: Awaited<ReturnType<typeof webServer>>;
-    let preconnect: Awaited<ReturnType<typeof webServer>>;
     beforeEach(async function () {
       web = await webServer();
-      preconnect = await webServer();
     });
     afterEach(async function () {
       await web.close();
-      await preconnect.close();
     });
 
     it("is measured against what Chromium loads for the same page outside Obsidian", async function () {
-      const page = files(web.origin, preconnect.origin);
-      await inServedPage(page, "Saved/Web files.html", async () => {
+      await inServedPage(files(web.origin), "Saved/Web files.html", async () => {
         await browser
           .waitUntil(async () => LOADED.every((name) => web.asked().includes(name)), {
             timeout: 10_000,
           })
           .catch(() => undefined);
       });
-      expect({ asked: web.asked(), preconnected: preconnect.connections() > 0 }).toEqual({
-        asked: [...LOADED].sort(),
-        preconnected: true,
-      });
+      expect(web.asked()).toEqual([...LOADED].sort());
     });
 
     it("loads none of them, connects to no server, and shows the vault's files and the page's own", async function () {
-      const page = files(web.origin, preconnect.origin);
+      const page = files(web.origin);
       const created = ["Saved/Web files.html", "Saved/Web frame.html"];
       await createVaultFiles(Object.fromEntries(created.map((name) => [name, page[name]])));
       try {
@@ -2299,11 +2234,10 @@ describe("A page's local files in Obsidian", function () {
         // Longer than Chromium waits with what it loads when it is idle.
         await browser.pause(2_000);
         await saveScreenshot("web-files");
-        expect({
-          asked: web.asked(),
-          connections: web.connections(),
-          preconnections: preconnect.connections(),
-        }).toEqual({ asked: [], connections: 0, preconnections: 0 });
+        expect({ asked: web.asked(), connections: web.connections() }).toEqual({
+          asked: [],
+          connections: 0,
+        });
         expect({
           vault: Math.round((await framePixels(GREEN)) / IMAGE_PIXELS),
           page: Math.round((await framePixels(BLUE)) / IMAGE_PIXELS),
