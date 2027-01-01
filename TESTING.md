@@ -78,8 +78,8 @@ each result on versions that provide the search (Obsidian 1.13 and later).
 
 | Promise                                                                                                                                                                            | Unit tests                                                                                                                                                                | In Obsidian                                                                                                                            |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Unreleased (#252):** Pages never run scripts                                                                                                                                     | `rendered.test.ts`; `document.test.ts`: `pagePolicy`                                                                                                                      | `viewer.e2e.ts`: the frame cannot run scripts, and the page's own do not run                                                           |
-| Only the vault's files load, and a stylesheet comes only from a `.css` file                                                                                                        | `document.test.ts`: `vaultPath`, `pagePolicy`, stylesheets, locating by name                                                                                              | `resources.e2e.ts`: nothing from outside the vault; **Unreleased (#252):** no request or connection to a server                        |
+| Pages never run scripts (#252)                                                                                                                                                     | `rendered.test.ts`; `document.test.ts`: `pagePolicy`                                                                                                                      | `viewer.e2e.ts`: the frame cannot run scripts, and the page's own do not run                                                           |
+| Only the vault's files load, and a stylesheet comes only from a `.css` file                                                                                                        | `document.test.ts`: `vaultPath`, `pagePolicy`, stylesheets, locating by name                                                                                              | `resources.e2e.ts`: nothing from outside the vault, and no request or connection to a server (#252)                                    |
 | A page whose copy cannot be prepared shows an error, never the file; an unreadable stylesheet is left out                                                                          | `rendered.test.ts`; `document.test.ts`: CSS escapes, unreadable files                                                                                                     | `resources.e2e.ts`: nothing from outside the vault on such pages either                                                                |
 | The plugin never writes to vault files, makes no network requests, and does not use the clipboard                                                                                  | `policy.test.ts` reads the built bundle; `refresh.test.ts`: Obsidian's saving, which the bundle lacks                                                                     | `read-only.e2e.ts`: files are unchanged once they leave the view, also after refreshes                                                 |
 | A tab shows only its own file's contents, also when a read of a file ends after another file opened in the tab                                                                     | `refresh.test.ts`: a refresh, and Obsidian's reload of a changed file (#115)                                                                                              | `read-only.e2e.ts`: a refresh, and Obsidian's reload, after a switch, and of a change on disk (#115)                                   |
@@ -90,26 +90,26 @@ each result on versions that provide the search (Obsidian 1.13 and later).
 | Pages without styles follow Obsidian's theme and Readable line length                                                                                                              | `reading.test.ts`; `document.test.ts`, for pages whose only styles do not apply (#143)                                                                                    | `theme.e2e.ts`                                                                                                                         |
 | Settings, their defaults, and their immediate effect                                                                                                                               | `settings.test.ts`, `extensions.test.ts`, `plugin.test.ts`; the README's defaults: `consistency.test.ts`                                                                  | `settings.e2e.ts`, in Obsidian's own settings window                                                                                   |
 | The source view shows every character of the file, highlighted as HTML reads it                                                                                                    | `source.test.ts`, including random markup                                                                                                                                 | `viewer.e2e.ts`                                                                                                                        |
-| **Unreleased (#243):** The source view's syntax colors are the theme's own for code, dark and light                                                                                | None: jsdom does not resolve the theme's variables                                                                                                                        | `theme.e2e.ts`: each kind of token against the theme's variable                                                                        |
+| The source view's syntax colors are the theme's own for code, dark and light (#243)                                                                                                | None: jsdom does not resolve the theme's variables                                                                                                                        | `theme.e2e.ts`: each kind of token against the theme's variable                                                                        |
 | The find bar finds in the source and the page, and moves with Enter, Shift+Enter, and Escape                                                                                       | `find.test.ts`: close paths, no-`checkVisibility` fallback, `content-visibility`                                                                                          | `find.e2e.ts`: Ctrl+F; finds exactly the words that the page paints                                                                    |
 | The split view keeps its two sides in step                                                                                                                                         | `split.test.ts`, also with shadow roots                                                                                                                                   | `split.e2e.ts`, both ways, on a smoothly scrolling page, and with shadow roots on an article, on the body, and declared late           |
 | A tab moved to another tab group or window keeps its reading style, and the place of a page that scrolls as a whole; the split view follows only its page (#126)                   | `move.test.ts`: the place, by the element at the window's top, through `display: contents` and in parts closed again; placing again at `load` until the reader's input    | `move.e2e.ts`: a narrower tab group, a new window, a theme changed in place, the split view, scrolling before load, closed parts       |
-| **Unreleased (#157):** The split view follows the reader's scrolling of its source right after its tab moves, on from its place; the find bar moves neither side                   | `move.test.ts`: showing the moved page after the reader's scrolling, input only, or neither; `split.test.ts`: the placed side, the find bar; `source.test.ts`             | `move.e2e.ts`: before the page shows, in the frame that places it, or between; on from its place, to its start; the find bar           |
-| The source view stays scrolled as far as it was when its tab moves to another tab group or window (#135)                                                                           | `source.test.ts`: back after a layout change or a resize, not after the reader's scrolling; **Unreleased (#157):** nor before Chromium reports it                         | `move.e2e.ts`: another tab group and a new window; **Unreleased (#157):** the reader's scroll to its start                             |
-| **Unreleased (#162):** The find bar shows its matches in the source again after its tab moves to another tab group or window, without scrolling                                    | `find.test.ts`: another tab group, a new window, not the rendered page                                                                                                    | `move.e2e.ts`: another tab group and a new window, then Enter                                                                          |
-| **Unreleased (#167):** The source stays where the find bar scrolls it, and goes back after a move that comes with a modifier key in it                                             | `source.test.ts`: the find bar's scroll before Chromium reports it; modifier keys; `move.test.ts`                                                                         | `move.e2e.ts`: the find bar's scroll to the start; a modifier key in the task of the move                                              |
-| **Unreleased (#175):** After its tab moves to another window, Enter cancels the find bar's delayed search; after a move out of a window that closes, the bar still searches        | `find.test.ts`: Enter in a new window, also after typing before the move; typing after a move out of a window that closed                                                 | `move.e2e.ts`: typing and Enter in a new window; typing after the move back                                                            |
-| **Unreleased (#165):** The split view's sides stay in step in a new window when Obsidian's styles arrive there after the view has followed the page                                | `split.test.ts`: the first resize of the source's lines soon after a move to a new window; a source that led keeps its line; none in one window                           | `move.e2e.ts`: the new window's app.css held back until the view has followed the page or the reader                                   |
-| **Unreleased (#178):** A tab that Obsidian shows again after hiding it keeps the place of a page that scrolls as a whole, and the split view's sides where they were, in step      | `move.test.ts`: the frame's own observer; held while hidden, back when shown; `split.test.ts`: either order of reports, the side that led last, the reader, the find bar  | `move.e2e.ts`: rendered, split, wrapped lines, a long head, the reader, the find bar, a sidebar; the Source view and a column          |
-| **Unreleased (#182):** Shown again after its pane changed width while hidden, a page shows the element at its top, and the split view's source the line at its top                 | `move.test.ts`: measured once scrolling settles for 100 ms, out of date after a scroll or a layout change, not hidden, sideways; `split.test.ts`: the source's line       | `move.e2e.ts`: narrowed while hidden, rendered, split, sideways; Readable line length and narrowing while shown; hidden mid-scroll     |
-| **Unreleased (#201):** A tab that showed for a moment shows the element at its page's top when it shows again soon after, at another width                                         | `move.test.ts`: the brief show's settling ended in the frame that shows the tab again                                                                                     | `move.e2e.ts`: shown for a moment, its settling ended while hidden and as the tab shows again                                          |
-| **Unreleased (#186):** A tab moved while hidden shows its page where it was, and the split view's sides in step; also one whose hidden frame reloads                               | `split.test.ts`: the hidden page's element for the next document, also one with no size yet, twice; a page moved while it shows                                           | `move.e2e.ts`: rendered and split, by the tab header's menu, a drop's calls, and Split down in the tab in front                        |
-| **Unreleased (#189):** The **Source** view shows the line at its top after a move, and when its tab shows again at another width                                                   | `source.test.ts`: lines that wrap otherwise, put back in pixels or at its end, its own observer, a new window; `split.test.ts`: measured at once, not without a width     | `move.e2e.ts`: narrowed while hidden; a narrower and a wider tab group; a new window; a hidden tab moved by its menu                   |
-| **Unreleased (#195):** After a move, the split view's side that led last leads: a source keeps its line, and the page follows it until it loads                                    | `move.test.ts`: the source leads, again at load, the page's scrolling passed over; `split.test.ts`: a long head, moved shown or hidden; the source held meanwhile         | `move.e2e.ts`: a long head in another tab group, a new window, and a hidden tab moved by its menu; wrapped rules, a narrower tab group |
-| **Unreleased (#215):** In the split view, the page shows where the reader scrolled the source before the page first showed                                                         | `split.test.ts`: the reader's scroll before the page first shows, and one that is not theirs                                                                              | `split.e2e.ts`: the reader's scroll while the page is prepared                                                                         |
-| **Unreleased (#257):** In the split view, with a search in the find bar, the page shows from the match in its source, or where the reader scrolled it after the search             | `split.test.ts`: the search that runs again as another file opens, and the reader's scroll after it                                                                       | `split.e2e.ts`: another page opened with a search in the find bar, and the reader's scroll while it is prepared                        |
+| The split view follows the reader's scrolling of its source right after its tab moves, on from its place; the find bar moves neither side (#157)                                   | `move.test.ts`: showing the moved page after the reader's scrolling, input only, or neither; `split.test.ts`: the placed side, the find bar; `source.test.ts`             | `move.e2e.ts`: before the page shows, in the frame that places it, or between; on from its place, to its start; the find bar           |
+| The source view stays scrolled as far as it was when its tab moves to another tab group or window (#135)                                                                           | `source.test.ts`: back after a layout change or a resize, not after the reader's scrolling, nor before Chromium reports it (#157)                                         | `move.e2e.ts`: another tab group and a new window; the reader's scroll to its start (#157)                                             |
+| The find bar shows its matches in the source again after its tab moves to another tab group or window, without scrolling (#162)                                                    | `find.test.ts`: another tab group, a new window, not the rendered page                                                                                                    | `move.e2e.ts`: another tab group and a new window, then Enter                                                                          |
+| The source stays where the find bar scrolls it, and goes back after a move that comes with a modifier key in it (#167)                                                             | `source.test.ts`: the find bar's scroll before Chromium reports it; modifier keys; `move.test.ts`                                                                         | `move.e2e.ts`: the find bar's scroll to the start; a modifier key in the task of the move                                              |
+| After its tab moves to another window, Enter cancels the find bar's delayed search; after a move out of a window that closes, the bar still searches (#175)                        | `find.test.ts`: Enter in a new window, also after typing before the move; typing after a move out of a window that closed                                                 | `move.e2e.ts`: typing and Enter in a new window; typing after the move back                                                            |
+| The split view's sides stay in step in a new window when Obsidian's styles arrive there after the view has followed the page (#165)                                                | `split.test.ts`: the first resize of the source's lines soon after a move to a new window; a source that led keeps its line; none in one window                           | `move.e2e.ts`: the new window's app.css held back until the view has followed the page or the reader                                   |
+| A tab that Obsidian shows again after hiding it keeps the place of a page that scrolls as a whole, and the split view's sides where they were, in step (#178)                      | `move.test.ts`: the frame's own observer; held while hidden, back when shown; `split.test.ts`: either order of reports, the side that led last, the reader, the find bar  | `move.e2e.ts`: rendered, split, wrapped lines, a long head, the reader, the find bar, a sidebar; the Source view and a column          |
+| Shown again after its pane changed width while hidden, a page shows the element at its top, and the split view's source the line at its top (#182)                                 | `move.test.ts`: measured once scrolling settles for 100 ms, out of date after a scroll or a layout change, not hidden, sideways; `split.test.ts`: the source's line       | `move.e2e.ts`: narrowed while hidden, rendered, split, sideways; Readable line length and narrowing while shown; hidden mid-scroll     |
+| A tab that showed for a moment shows the element at its page's top when it shows again soon after, at another width (#201)                                                         | `move.test.ts`: the brief show's settling ended in the frame that shows the tab again                                                                                     | `move.e2e.ts`: shown for a moment, its settling ended while hidden and as the tab shows again                                          |
+| A tab moved while hidden shows its page where it was, and the split view's sides in step; also one whose hidden frame reloads (#186)                                               | `split.test.ts`: the hidden page's element for the next document, also one with no size yet, twice; a page moved while it shows                                           | `move.e2e.ts`: rendered and split, by the tab header's menu, a drop's calls, and Split down in the tab in front                        |
+| The **Source** view shows the line at its top after a move, and when its tab shows again at another width (#189)                                                                   | `source.test.ts`: lines that wrap otherwise, put back in pixels or at its end, its own observer, a new window; `split.test.ts`: measured at once, not without a width     | `move.e2e.ts`: narrowed while hidden; a narrower and a wider tab group; a new window; a hidden tab moved by its menu                   |
+| After a move, the split view's side that led last leads: a source keeps its line, and the page follows it until it loads (#195)                                                    | `move.test.ts`: the source leads, again at load, the page's scrolling passed over; `split.test.ts`: a long head, moved shown or hidden; the source held meanwhile         | `move.e2e.ts`: a long head in another tab group, a new window, and a hidden tab moved by its menu; wrapped rules, a narrower tab group |
+| In the split view, the page shows where the reader scrolled the source before the page first showed (#215)                                                                         | `split.test.ts`: the reader's scroll before the page first shows, and one that is not theirs                                                                              | `split.e2e.ts`: the reader's scroll while the page is prepared                                                                         |
+| In the split view, with a search in the find bar, the page shows from the match in its source, or where the reader scrolled it after the search (#257)                             | `split.test.ts`: the search that runs again as another file opens, and the reader's scroll after it                                                                       | `split.e2e.ts`: another page opened with a search in the find bar, and the reader's scroll while it is prepared                        |
 | Toolbar buttons and the find bar are labelled, the toggles and view modes say their state, and the match count is announced                                                        | `find.test.ts`, `reading.test.ts`, `rendered.test.ts`                                                                                                                     |                                                                                                                                        |
-| Archived pages show as the previous build showed them                                                                                                                              |                                                                                                                                                                           | `corpus.e2e.ts` and `corpus/compare.mjs`: fails if the prototype showed an image that the plugin does not                              |
+| Archived pages show as the frozen prototype build showed them                                                                                                                      |                                                                                                                                                                           | `corpus.e2e.ts` and `corpus/compare.mjs`: fails if the prototype showed an image that the plugin does not                              |
 | A release holds exactly the verified build: its commit's CI passed, its files match their checksums, the zip, and each other, and a stopped run resumes without replacing anything | `release.test.ts`, against a stand-in for GitHub                                                                                                                          | The Release workflow's `verify-published` step, against the published release                                                          |
 | Installing the release's zip, turning the plugin off and on, updating it, and restarting Obsidian keep its settings, extensions, and view                                          | `release.test.ts`: the zip holds the plugin's folder; `extensions.test.ts`: the viewer gives up only its own extensions; `settings.test.ts`: missing and damaged settings | `lifecycle.e2e.ts`                                                                                                                     |
 | Large pages stay usable                                                                                                                                                            | `find.test.ts`: at most 10,000 matches; `split.test.ts`: alignment past its limit; `document.stress.ts`: 130,000 templates                                                | `corpus.e2e.ts`: every page, the 600 KB page with 500 images too, opens and passes its checks within 15 s                              |
@@ -151,77 +151,78 @@ local stylesheet in real Obsidian, in the document and in a shadow root. `script
 reports a revision's time and peak memory for synthetic 300 KB and 4 MB stylesheets, as observations
 rather than a check.
 
-**Unreleased (#179):** `css.test.ts` checks which tokens name resources: URL tokens, and the closed
-strings directly between the parentheses of `image-set()` and `-webkit-image-set()`, whose names it
-compares as CSS does, in any case and with escapes, also in a fallback of `var()`. It finds no bare
-string, none in `type()`, `format()`, `local()`, `image()`, `src()`, or `cross-fade()`, none after
-the function or in a block inside it, none after a name with a space before its `(` or before a `{`
-or `[`, as in the selectors of a custom element, and none left open at the end of the text, and it
-follows mismatched closers as CSS nests them. `document.test.ts` checks that a linked stylesheet in
-another folder than the page, in the document and in a shadow root, linked, imported in a `<style>`,
-or imported in a linked stylesheet, gets such strings absolute and kept as strings. The page's own
-`<style>` and `style` attributes keep such strings as written, apart from those found by name. Other
-strings stay as written, and nothing is read or looked up for them. Within #177's text limit, they
-count as made absolute, to the character. `resources.e2e.ts` checks in Obsidian 1.5.3 and the
-latest, in the document and in a shadow root, that the squares that such strings name in a
-stylesheet in another folder, in the page's `<style>`, and in a `style` attribute show the image
-beside the stylesheet, not the one of the same name beside the page. It checks that Chromium
-resolves the same page, served outside Obsidian, alike, that the host supports strings in both
-functions and not `image()` or `src()`, and that it drops a bare string as a font's source.
+`image-set()` string coverage (#179): `css.test.ts` checks which tokens name resources: URL tokens,
+and the closed strings directly between the parentheses of `image-set()` and `-webkit-image-set()`,
+whose names it compares as CSS does, in any case and with escapes, also in a fallback of `var()`. It
+finds no bare string, none in `type()`, `format()`, `local()`, `image()`, `src()`, or
+`cross-fade()`, none after the function or in a block inside it, none after a name with a space
+before its `(` or before a `{` or `[`, as in the selectors of a custom element, and none left open
+at the end of the text, and it follows mismatched closers as CSS nests them. `document.test.ts`
+checks that a linked stylesheet in another folder than the page, in the document and in a shadow
+root, linked, imported in a `<style>`, or imported in a linked stylesheet, gets such strings
+absolute and kept as strings. The page's own `<style>` and `style` attributes keep such strings as
+written, apart from those found by name. Other strings stay as written, and nothing is read or
+looked up for them. Within #177's text limit, they count as made absolute, to the character.
+`resources.e2e.ts` checks in Obsidian 1.5.3 and the latest, in the document and in a shadow root,
+that the squares that such strings name in a stylesheet in another folder, in the page's `<style>`,
+and in a `style` attribute show the image beside the stylesheet, not the one of the same name beside
+the page. It checks that Chromium resolves the same page, served outside Obsidian, alike, that the
+host supports strings in both functions and not `image()` or `src()`, and that it drops a bare
+string as a font's source.
 
-**Unreleased (#185):** `document.test.ts` checks a page whose `<base>` comes after a `<style>`, a
-`<style>` that imports a file, a stylesheet link, an SVG `<style>`, and a `style` attribute, each of
-which also comes after the `<base>`, with attributes of its own in each place (#191), in the
-document, in a declarative shadow root and one nested in it before the `<base>`, in one after it,
-and in a template's content. Those before it, the `<body>`'s `style` attribute among them, get their
-URLs, `image-set()` strings, and imports absolute against the page's folder, and the link and the
-import read the files there; the others keep their text, and the link and the import read the files
-in the `<base>`'s folder, which the copy's `<base>` names. The `<html>` element's `style` attribute,
-around a `<base>` in the `<head>`, resolves against the page, and a reference before the `<base>`
-that does not resolve as a path there is found by name. The copy's `<base>` is that of the first
-HTML `<base>` with an `href`, also an empty one, and none for one inside SVG, of a `data:` or
-`javascript:` URL in any case, or in a template, and an ignored first one lets no later one apply; a
-`<base>` at the top of the `<head>` leaves the stylesheets after it as written. An element after the
-`<base>` that repeats one before it resolves against the `<base>`, as the copy's own rule (#191).
-Within #177's text limit, what making the URLs of a `<style>` and of a `style` attribute before the
-`<base>` absolute adds counts to the character, the second of two attributes that each take three
-fifths of it stays as written, a rewrite that shortens an attribute gives no room back, rewriting
-stops once an attribute passes the room, as the lookups of its references show, and past the limit a
-reference is found by name against its own base, not the copy's `<base>`. `document.stress.ts`
-prepares 2,500 `style` attributes of 100 URLs each before a `<base>`, which would add 19.5 million
-characters made absolute: those that fit in the limit are, and the rest stay as written.
-`resources.e2e.ts` checks in Obsidian 1.5.3 and the latest a page whose `<base>` comes after most of
-its squares, which name an image that is green in the page's folder and blue in the `<base>`'s: a
-`<style>`, an import, a link, an SVG `<style>`, and a `style` attribute before it, also in a shadow
-root, show green, and a `<style>` and a `style` attribute after it blue. It reads where each
-square's image comes from. Two more pages, whose `<base>` is inside SVG, with a red image of that
-name in its folder, or has a `data:` URL, show their square from their own folder. Chromium shows
-the same pages, served outside Obsidian, alike.
+Late `<base>` coverage for stylesheets (#185): `document.test.ts` checks a page whose `<base>` comes
+after a `<style>`, a `<style>` that imports a file, a stylesheet link, an SVG `<style>`, and a
+`style` attribute, each of which also comes after the `<base>`, with attributes of its own in each
+place (#191), in the document, in a declarative shadow root and one nested in it before the
+`<base>`, in one after it, and in a template's content. Those before it, the `<body>`'s `style`
+attribute among them, get their URLs, `image-set()` strings, and imports absolute against the page's
+folder, and the link and the import read the files there; the others keep their text, and the link
+and the import read the files in the `<base>`'s folder, which the copy's `<base>` names. The
+`<html>` element's `style` attribute, around a `<base>` in the `<head>`, resolves against the page,
+and a reference before the `<base>` that does not resolve as a path there is found by name. The
+copy's `<base>` is that of the first HTML `<base>` with an `href`, also an empty one, and none for
+one inside SVG, of a `data:` or `javascript:` URL in any case, or in a template, and an ignored
+first one lets no later one apply; a `<base>` at the top of the `<head>` leaves the stylesheets
+after it as written. An element after the `<base>` that repeats one before it resolves against the
+`<base>`, as the copy's own rule (#191). Within #177's text limit, what making the URLs of a
+`<style>` and of a `style` attribute before the `<base>` absolute adds counts to the character, the
+second of two attributes that each take three fifths of it stays as written, a rewrite that shortens
+an attribute gives no room back, rewriting stops once an attribute passes the room, as the lookups
+of its references show, and past the limit a reference is found by name against its own base, not
+the copy's `<base>`. `document.stress.ts` prepares 2,500 `style` attributes of 100 URLs each before
+a `<base>`, which would add 19.5 million characters made absolute: those that fit in the limit are,
+and the rest stay as written. `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest a page
+whose `<base>` comes after most of its squares, which name an image that is green in the page's
+folder and blue in the `<base>`'s: a `<style>`, an import, a link, an SVG `<style>`, and a `style`
+attribute before it, also in a shadow root, show green, and a `<style>` and a `style` attribute
+after it blue. It reads where each square's image comes from. Two more pages, whose `<base>` is
+inside SVG, with a red image of that name in its folder, or has a `data:` URL, show their square
+from their own folder. Chromium shows the same pages, served outside Obsidian, alike.
 
-**Unreleased (#187):** `document.test.ts` checks a page with an element of each kind that names a
-resource, an image with `src` and `srcset`, a `<picture>` source, a video with `src`, `poster`, a
-source, and a track, audio, an image input, and SVG `<use>` and `<image>` by `href` and
-`xlink:href`, before a later `<base>`, in a declarative shadow root before it, in a template's
-content, after it, and in a shadow root after it. Those before it, in the document and the shadow
-root, get their URLs absolute against the page's folder, each URL of a `srcset` too; the others keep
-their text, for the copy's `<base>`. A frame, a script, `<embed>`, and `<object>`, which never load,
-stay as written. A reference before it that does not resolve as a path against the page is found by
-name, and one after it that resolves there stays as written. A path from the root, a URL of the web
-or of `data:`, a fragment, also an SVG `<use>`'s, and an empty or blank value stay as written, as
-the page and the `<base>` resolve them alike or they name no file, but a query alone is made
-absolute, and a path from the root is too before a `<base>` of another origin. An image after the
-`<base>` that repeats one before it resolves against the `<base>`. `resources.e2e.ts` checks in
-Obsidian 1.5.3 and the latest a page whose `<base>` comes after an element of each of those kinds, a
-shadow root, and a script that the served page delays, followed by a repeat of the first image, two
-SVG images, and a template's image that the served page's script adds. Each names a file of its own,
-green beside the page and blue in the `<base>`'s folder. The served page requests each file of the
-elements before the `<base>` from the page's folder and the others from the `<base>`'s, and loads
-the track of the page's. The viewer's copy resolves the URLs of those before it to the page's folder
-and of the others to the `<base>`'s, and shows seven green images and three blue ones.
-`document.stress.ts` makes the 100,000 URLs of 50,000 images and their `srcset` absolute before a
-`<base>`, in a folder of 1,000 characters, which makes the copy about 60 times as long as the page:
-in jsdom on Windows 11, that took 4.3 to 4.9 s, where `main` at `c853231` prepared the same page in
-3.7 s.
+Late `<base>` coverage for resource attributes (#187): `document.test.ts` checks a page with an
+element of each kind that names a resource, an image with `src` and `srcset`, a `<picture>` source,
+a video with `src`, `poster`, a source, and a track, audio, an image input, and SVG `<use>` and
+`<image>` by `href` and `xlink:href`, before a later `<base>`, in a declarative shadow root before
+it, in a template's content, after it, and in a shadow root after it. Those before it, in the
+document and the shadow root, get their URLs absolute against the page's folder, each URL of a
+`srcset` too; the others keep their text, for the copy's `<base>`. A frame, a script, `<embed>`, and
+`<object>`, which never load, stay as written. A reference before it that does not resolve as a path
+against the page is found by name, and one after it that resolves there stays as written. A path
+from the root, a URL of the web or of `data:`, a fragment, also an SVG `<use>`'s, and an empty or
+blank value stay as written, as the page and the `<base>` resolve them alike or they name no file,
+but a query alone is made absolute, and a path from the root is too before a `<base>` of another
+origin. An image after the `<base>` that repeats one before it resolves against the `<base>`.
+`resources.e2e.ts` checks in Obsidian 1.5.3 and the latest a page whose `<base>` comes after an
+element of each of those kinds, a shadow root, and a script that the served page delays, followed by
+a repeat of the first image, two SVG images, and a template's image that the served page's script
+adds. Each names a file of its own, green beside the page and blue in the `<base>`'s folder. The
+served page requests each file of the elements before the `<base>` from the page's folder and the
+others from the `<base>`'s, and loads the track of the page's. The viewer's copy resolves the URLs
+of those before it to the page's folder and of the others to the `<base>`'s, and shows seven green
+images and three blue ones. `document.stress.ts` makes the 100,000 URLs of 50,000 images and their
+`srcset` absolute before a `<base>`, in a folder of 1,000 characters, which makes the copy about 60
+times as long as the page: in jsdom on Windows 11, that took 4.3 to 4.9 s, where `main` at `c853231`
+prepared the same page in 3.7 s.
 
 `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest a page with a video's poster, a text
 track, and an SVG `<use>` of another file (#196). The served page, whose scripts run, loads the
@@ -230,16 +231,16 @@ controls when the video has the `controls` attribute. In the viewer, the track k
 does not load, the poster shows as much as under the served page's controls, within 5 %, and the
 symbol not at all.
 
-**Unreleased (#198):** `document.test.ts` adds to the page of #187 a table with a `background`
-attribute on an element of each kind, the table, a column group, a column, a head, a body, a foot, a
-row, a header cell, and a cell, and SVG `<feImage>` by `href` and `xlink:href`. Before the later
-`<base>`, also in the shadow root, their URLs are made absolute against the page's folder; a
-`<body>` around the `<base>` is made absolute, and one after a `<base>` in the `<head>` is not. Each
-attribute is read only on the elements of its namespace: left as written are a `background` on a
-`<div>`, a `<span>`, or an SVG element, also an SVG `<td>`, `<tr>`, or `<col>`, which the parser
-keeps in SVG, an `href` on an HTML `<use>`, or a `src` on an SVG `<video>`. A page with a
-`<constructor>` element, in HTML, in SVG, in a shadow root, and in a template, is prepared, as its
-names are looked up in maps. A reference that does not resolve as a path is found by name.
+Background and `<feImage>` coverage (#198): `document.test.ts` adds to the page of #187 a table with
+a `background` attribute on an element of each kind, the table, a column group, a column, a head, a
+body, a foot, a row, a header cell, and a cell, and SVG `<feImage>` by `href` and `xlink:href`.
+Before the later `<base>`, also in the shadow root, their URLs are made absolute against the page's
+folder; a `<body>` around the `<base>` is made absolute, and one after a `<base>` in the `<head>` is
+not. Each attribute is read only on the elements of its namespace: left as written are a
+`background` on a `<div>`, a `<span>`, or an SVG element, also an SVG `<td>`, `<tr>`, or `<col>`,
+which the parser keeps in SVG, an `href` on an HTML `<use>`, or a `src` on an SVG `<video>`. A page
+with a `<constructor>` element, in HTML, in SVG, in a shadow root, and in a template, is prepared,
+as its names are looked up in maps. A reference that does not resolve as a path is found by name.
 `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest a page whose `<base>` comes after a
 `<body>` background, nine tables with a background on an element of each kind, two `<feImage>`
 elements, and a script that the served page delays, followed by a cell's background and an
@@ -248,8 +249,8 @@ and the others from the `<base>`'s. The viewer's copy resolves those before it t
 and the others to the `<base>`'s, with eleven green images and two blue ones and the `<body>`'s
 orange.
 
-**Unreleased (#154):** beside the eight-file depth limit, `document.test.ts` checks the page's
-stylesheet limits: at most 1,000 links and imports followed, and 16 million characters of the
+Stylesheet limit coverage (#154): beside the eight-file depth limit, `document.test.ts` checks the
+page's stylesheet limits: at most 1,000 links and imports followed, and 16 million characters of the
 stylesheets' text, shared by the page's links and imports in the document and in shadow roots. Every
 link and import followed counts, also of a missing, too large, or left-out stylesheet, so that one
 past the limit is left out and not read. A smaller stylesheet after one too large still fits, one of
@@ -271,22 +272,23 @@ past it does not apply, and that the window's timers never stop for 2 s while it
 for at most 0.3 s when measured (#154), against 3 to 5 s with five imports a stylesheet before the
 limits, and, by extrapolation, 6 to 10 minutes for this page.
 
-**Unreleased (#158):** `turns.test.ts` checks that work in steps gives the window turns, each after
-a slice of time and only once there is much work, so that an ordinary page is prepared in one task,
-and that it ends after a turn once its result is no longer wanted. With a clock on which every slice
-has run long enough, it prepares pages with a large stylesheet, linked, imported, in a `<style>`,
-and left open at its end, and with many images, links, and `style` attributes, gets the same copy as
-at once, and sees the window's tasks run meanwhile. A view that shows another file meanwhile, or
-closes, reads no further stylesheet and shows no error, and one that stays shows its page. A page
-that is no longer wanted once one of its files is read, without a turn, reads no further one,
-whether links, imports, images, or stylesheets name them. `resources.e2e.ts` checks in Obsidian
-1.5.3 and the latest that its window's timers never stop for 0.6 s while the viewer prepares a page
-with a stylesheet of 8 million characters, until the frame has its copy. They stopped for at most
-0.2 s when measured on a busy host, against 2.3 to 9.6 s without turns. It also checks that closing
-a page's tab while its first stylesheet is read keeps its second from being read.
+Responsiveness coverage (#158): `turns.test.ts` checks that work in steps gives the window turns,
+each after a slice of time and only once there is much work, so that an ordinary page is prepared in
+one task, and that it ends after a turn once its result is no longer wanted. With a clock on which
+every slice has run long enough, it prepares pages with a large stylesheet, linked, imported, in a
+`<style>`, and left open at its end, and with many images, links, and `style` attributes, gets the
+same copy as at once, and sees the window's tasks run meanwhile. A view that shows another file
+meanwhile, or closes, reads no further stylesheet and shows no error, and one that stays shows its
+page. A page that is no longer wanted once one of its files is read, without a turn, reads no
+further one, whether links, imports, images, or stylesheets name them. `resources.e2e.ts` checks in
+Obsidian 1.5.3 and the latest that its window's timers never stop for 0.6 s while the viewer
+prepares a page with a stylesheet of 8 million characters, until the frame has its copy. They
+stopped for at most 0.2 s when measured on a busy host, against 2.3 to 9.6 s without turns. It also
+checks that closing a page's tab while its first stylesheet is read keeps its second from being
+read.
 
-**Unreleased (#177):** `document.test.ts` checks that the text limit counts a stylesheet's text as
-preparing writes it, each to the character, with stylesheets in a folder whose long name makes a
+Text limit coverage (#177): `document.test.ts` checks that the text limit counts a stylesheet's text
+as preparing writes it, each to the character, with stylesheets in a folder whose long name makes a
 short stylesheet's copy take the whole limit: one whose copy is exactly the limit is copied, and one
 a character longer is left out. Its URLs count as made absolute, in a link, in an import in the
 page's `<style>`, and in an import in a linked stylesheet, after what each importer adds to its own
@@ -310,9 +312,10 @@ of it is still copied after them. A page's own `<style>` keeps its URLs as writt
 URLs that would take 20 million characters made absolute take nothing. A `<style>` before a later
 `<base>`, whose URLs are made absolute, keeps its text as CSS closes it past the limit, with its
 references found by name changed. Two such `<style>` elements spend the discard limit, after which a
-later `<style>` keeps its imports and URLs as written. A `<style>` with or without imports and a
-`style` attribute, whose references found by name change, count nothing. `inlineStylesheet` past the
-limit keeps its closed text, with references found by name changed.
+later `<style>` keeps its imports and URLs as written. The text of a `<style>` with or without
+imports and of a `style` attribute counts nothing; what finding their references by name adds does
+(#184). `inlineStylesheet` past the limit keeps its closed text, with references found by name
+changed.
 
 `document.stress.ts` prepares #177's stylesheet of a million `a{b:url(c)}` through a link, an
 import, and an import in a linked stylesheet, in a vault at an ordinary path: what the copy adds
@@ -342,67 +345,68 @@ their top level, such as `layer()`, `scope()`, and `supports()`, written with co
 too. `document.test.ts` checks that only a media query list becomes `@media` alone, and that
 conditions that Chromium does not read as any of these leave the import out and read nothing (#151).
 
-**Unreleased (#183):** `document.test.ts` checks that a stylesheet copied into an SVG `<style>`
-counts its `&`, `<`, `>`, and U+00A0 as the character references that the copy has, to within 100
-characters of the limit, while the same stylesheet in an HTML `<style>` counts its own length, as
-the page's own text of an SVG `<style>` does not count; and that each `</style` in a stylesheet
-counts the escape that keeps it inside its element, to the character.
+SVG `<style>` text limit coverage (#183): `document.test.ts` checks that a stylesheet copied into an
+SVG `<style>` counts its `&`, `<`, `>`, and U+00A0 as the character references that the copy has, to
+within 100 characters of the limit, while the same stylesheet in an HTML `<style>` counts its own
+length, as the page's own text of an SVG `<style>` does not count; and that each `</style` in a
+stylesheet counts the escape that keeps it inside its element, to the character.
 
-**Unreleased (#184):** `document.test.ts` checks, to the character, how many references found by name
-fit in the text limit, in an `<img>`, a `background` attribute, an SVG `<use>`, a `srcset`, a
-`<style>`, one with an import, and a `style` attribute, and that those past it stay as written; how
-many tooltips of links and images fit, whose `&` counts as `&amp;`; and that a stylesheet has exactly
-the room that the page's images leave. It also checks that the copy stays within the limit as
-Chromium 114 and as 150 serialize it, where made absolute URLs escape `<` and where CSS escapes of
-`<` and `>` become those characters, and, once the limit
-is reached, that marking shadow roots and closing `<style>` elements adds at most about as much as
-they are long. `document.stress.ts` checks that a page of 50,000 images
-before a later `<base>`, in a folder of 1,000 characters, makes a copy at most the limit longer than
-the page, which was 60 times as long without it.
+Added markup limit coverage (#184): `document.test.ts` checks, to the character, how many references
+found by name fit in the text limit, in an `<img>`, a `background` attribute, an SVG `<use>`, a
+`srcset`, a `<style>`, one with an import, and a `style` attribute, and that those past it stay as
+written; how many tooltips of links and images fit, whose `&` counts as `&amp;`; and that a
+stylesheet has exactly the room that the page's images leave. It also checks that the copy stays
+within the limit as Chromium 114 and as 150 serialize it, where made absolute URLs escape `<` and
+where CSS escapes of `<` and `>` become those characters, and, once the limit is reached, that
+marking shadow roots and closing `<style>` elements adds at most about as much as they are long.
+`document.stress.ts` checks that a page of 50,000 images before a later `<base>`, in a folder of
+1,000 characters, makes a copy at most the limit longer than the page, which was 60 times as long
+without it.
 
-**Unreleased (#151):** `css.test.ts` reads an import's layer, its support conditions, and its media
-query list, in that order: the `layer` keyword or `layer()` with identifiers joined by dots, written
-with spaces, comments, and escapes too, also with comments beside a dot. It finds no block form for
-a scope, for the layer names that Chromium 114 and 150 read as part of the media query list, such as
-`layer(a .b)` and `layer()`, or for empty support conditions. `document.test.ts` checks that imports
-into layers become `@layer` blocks, and imports with support conditions `@supports` blocks, inside
-`@media` for their media conditions, with the conditions outside the layer, and that an imported
-stylesheet's own imports nest inside. Where the window's `CSSImportRule` has no `supportsText`,
-support conditions stay at the start of the media query list. Scoped imports are left out
-everywhere, reading nothing; so is a stylesheet with a `}` outside any block, with each condition.
-`resources.e2e.ts` checks in Obsidian 1.5.3 and the latest, against what Chromium shows of the same
-page served outside Obsidian: layered imports apply in their order; the imports of a missing file,
-of an empty one, and of ones that hold only an import with `print` or, on 1.5.3, with support
-conditions, still declare their layers where they are; a layer whose import's conditions do not hold
-comes where it is next declared; a layer name with a comment beside its dot applies; an import with
-support conditions applies on 1.15.1 and not on 1.5.3, as in each one's Chromium, and declares its
-layer only on 1.15.1; one whose conditions do not hold does not apply, except on 1.5.3 where another
-query of its media list matches; and neither does a scoped import. The import into a layer with a
-comment before `layer` now applies there, so the viewer shows each case of that page as Chromium
-does.
+Layer and support condition coverage (#151): `css.test.ts` reads an import's layer, its support
+conditions, and its media query list, in that order: the `layer` keyword or `layer()` with
+identifiers joined by dots, written with spaces, comments, and escapes too, also with comments
+beside a dot. It finds no block form for a scope, for the layer names that Chromium 114 and 150 read
+as part of the media query list, such as `layer(a .b)` and `layer()`, or for empty support
+conditions. `document.test.ts` checks that imports into layers become `@layer` blocks, and imports
+with support conditions `@supports` blocks, inside `@media` for their media conditions, with the
+conditions outside the layer, and that an imported stylesheet's own imports nest inside. Where the
+window's `CSSImportRule` has no `supportsText`, support conditions stay at the start of the media
+query list. Scoped imports are left out everywhere, reading nothing; so is a stylesheet with a `}`
+outside any block, with each condition. `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest,
+against what Chromium shows of the same page served outside Obsidian: layered imports apply in their
+order; the imports of a missing file, of an empty one, and of ones that hold only an import with
+`print` or, on 1.5.3, with support conditions, still declare their layers where they are; a layer
+whose import's conditions do not hold comes where it is next declared; a layer name with a comment
+beside its dot applies; an import with support conditions applies on 1.15.1 and not on 1.5.3, as in
+each one's Chromium, and declares its layer only on 1.15.1; one whose conditions do not hold does
+not apply, except on 1.5.3 where another query of its media list matches; and neither does a scoped
+import. The import into a layer with a comment before `layer` now applies there, so the viewer shows
+each case of that page as Chromium does.
 
-**Unreleased (#152):** `css.test.ts` finds the `<!--` and `-->` between top-level rules, and none in
-a rule. `document.test.ts` checks that an import whose stylesheet does not load, from the web, of a
-missing file, or of one that is no `.css` file, is left out and the rest of its stylesheet kept, in
-every place a page has a stylesheet. Where it has a named layer, the copy has an `@layer` statement
-in its place, in the blocks of its other conditions and of the imports around it, also after the
-rules of other stylesheets; an anonymous layer leaves nothing. A link gets one `<style>` with its
-`media` and `title`, and a page's `<style>` keeps its attributes. A stylesheet file's markers become
-spaces, also in a file that CSS closes at its end, and the page's own stay. What the copy adds for
-conditions counts toward the text limit, as what other stylesheets left of it: a stylesheet that
-would have fit after a block is left out, and with no room for a block, only the layer is declared.
-`document.stress.ts` prepares the review of #174's pages, which took a copy to 200 to 400 MB or past
-V8's longest string: long media query lists and layer names around thousands of imports that do not
-load, and a long `media` attribute on a `<style>`, or a long title on a link, of thousands of them.
-What the copy adds stays within the text limit, and what an import leaves out is never given back: a
-stylesheet of 15 MB imported 999 times with `screen`, whose own import becomes a shorter statement,
-is prepared once. It also prepares 130,000 imports that do not load through a link and an import
-within 10 s, in one `<style>`. `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest, against
-what Chromium shows of the same page served outside Obsidian, that the layer of an import of a web
-stylesheet that does not load comes where its import is, after an inlined stylesheet's rules and
-inside an anonymous layer; that the rules after such an import apply; that an imported stylesheet's
-rules between `<!--` and `-->` apply inside `@media`; and that an SVG `<style>` with an uppercase
-type and imports applies on 1.15.1 and not on 1.5.3, as in each one's Chromium.
+Left-out import coverage (#152): `css.test.ts` finds the `<!--` and `-->` between top-level rules,
+and none in a rule. `document.test.ts` checks that an import whose stylesheet does not load, from
+the web, of a missing file, or of one that is no `.css` file, is left out and the rest of its
+stylesheet kept, in every place a page has a stylesheet. Where it has a named layer, the copy has an
+`@layer` statement in its place, in the blocks of its other conditions and of the imports around it,
+also after the rules of other stylesheets; an anonymous layer leaves nothing. A link gets one
+`<style>` with its `media` and `title`, and a page's `<style>` keeps its attributes. A stylesheet
+file's markers become spaces, also in a file that CSS closes at its end, and the page's own stay.
+What the copy adds for conditions counts toward the text limit, as what other stylesheets left of
+it: a stylesheet that would have fit after a block is left out, and with no room for a block, only
+the layer is declared. `document.stress.ts` prepares the review of #174's pages, which took a copy
+to 200 to 400 MB or past V8's longest string: long media query lists and layer names around
+thousands of imports that do not load, and a long `media` attribute on a `<style>`, or a long title
+on a link, of thousands of them. What the copy adds stays within the text limit, and what an import
+leaves out is never given back: a stylesheet of 15 MB imported 999 times with `screen`, whose own
+import becomes a shorter statement, is prepared once. It also prepares 130,000 imports that do not
+load through a link and an import within 10 s, in one `<style>`. `resources.e2e.ts` checks in
+Obsidian 1.5.3 and the latest, against what Chromium shows of the same page served outside Obsidian,
+that the layer of an import of a web stylesheet that does not load comes where its import is, after
+an inlined stylesheet's rules and inside an anonymous layer; that the rules after such an import
+apply; that an imported stylesheet's rules between `<!--` and `-->` apply inside `@media`; and that
+an SVG `<style>` with an uppercase type and imports applies on 1.15.1 and not on 1.5.3, as in each
+one's Chromium.
 
 Imported stylesheet end coverage (#139): `css.test.ts` checks what closes a stylesheet that ends
 inside a comment, a string, an unquoted URL, an escape, blocks, or a rule that has not ended, that
@@ -414,8 +418,8 @@ with a `}` outside any block, also one in a stylesheet that it imports, is left 
 `resources.e2e.ts` checks in Obsidian that the rules after imports whose stylesheets end inside a
 string, a comment, an unquoted `url(`, and a block apply, and that their strings stay strings.
 
-**Unreleased (#155):** the page's own stylesheets are closed the same way. The cases in
-`document.test.ts` import the file of a last import without its `;` in a `<style>` and a linked
+Page stylesheet end coverage (#155): the page's own stylesheets are closed the same way. The cases
+in `document.test.ts` import the file of a last import without its `;` in a `<style>` and a linked
 stylesheet, the document's and a shadow root's alike, and in `inlineStylesheet`. An unquoted URL at
 the end of a linked stylesheet resolves against that stylesheet; one at the end of a `<style>` is
 located by name. The copy keeps a `<style>`'s closed text, and one that CSS leaves closed as it is.
@@ -427,11 +431,11 @@ of imports over HTTP to a frame of Obsidian's window without a sandbox, where ne
 Obsidian's policy stands between Chromium and the page, and checks that Chromium shows each case as
 the viewer does.
 
-**Unreleased (#194):** a `style` attribute is closed as a list of declarations, without a rule to
-end. `css.test.ts` checks the text that closes a string, also after a `\`, a quoted or unquoted
-`url(`, an escape, a comment, and the blocks and functions left open, innermost first, and that a
-closer which matches no open block closes nothing. Closed, a string left open in `image-set()`, a
-quoted `url(`, and an unquoted one name their files, and one in a comment does not.
+`style` attribute end coverage (#194): a `style` attribute is closed as a list of declarations,
+without a rule to end. `css.test.ts` checks the text that closes a string, also after a `\`, a
+quoted or unquoted `url(`, an escape, a comment, and the blocks and functions left open, innermost
+first, and that a closer which matches no open block closes nothing. Closed, a string left open in
+`image-set()`, a quoted `url(`, and an unquoted one name their files, and one in a comment does not.
 `document.test.ts` checks that such references in `style` attributes before a later `<base>` are
 made absolute against the page, those after it kept as written, and an attribute's other text kept
 as the page has it, closers and all; and that they are found by name. `resources.e2e.ts` checks in
@@ -450,9 +454,9 @@ document and in a shadow root: an SVG `<style>`'s own text, joined across a chil
 nothing inside that element, in a MathML `<style>`, or from a `<link>` inside SVG, to which Chromium
 gives no stylesheet. It also checks that the copy does not hold those stylesheets' text.
 
-**Unreleased (#147):** `document.test.ts` checks, in the document and in a shadow root, that the
-plugin prepares a `<style>`, HTML or SVG, only with no `type`, an empty one, or `text/css` in any
-ASCII case, and one with a `disabled` attribute as any other. A link becomes a `<style>` only
+Stylesheet type coverage (#147): `document.test.ts` checks, in the document and in a shadow root,
+that the plugin prepares a `<style>`, HTML or SVG, only with no `type`, an empty one, or `text/css`
+in any ASCII case, and one with a `disabled` attribute as any other. A link becomes a `<style>` only
 without a `disabled` attribute, whatever its value, and with no `type` or one whose part before a
 `;`, trimmed of the whitespace that Chromium trims, is empty or `text/css` in any case. Of 35 code
 points on both sides of `text/css`, it trims the 21 that headless Chrome 158 trims: U+0009 to
@@ -472,7 +476,7 @@ lowercase, and Chromium 150, in 1.15.1, as an HTML one; the spec accepts either 
 the viewer prepares it on both, so on 1.5.3 it reads that `<style>`'s import, which applies nothing
 there.
 
-**Unreleased (#169):** `document.test.ts` checks, by the files that preparing reads, which
+Stylesheet set coverage (#169): `document.test.ts` checks, by the files that preparing reads, which
 stylesheets the copy prepares by their titles, in each case that headless Chrome 158 measured: of
 links, the first title's set, a repeat of it, untitled links, and an `alternate stylesheet` link of
 that title, and no other titled link, no other alternate one, no untitled alternate one, and none
@@ -494,13 +498,13 @@ page whose first titled link's `href` is no URL, which names no set there. In th
 shows what Chromium applied, the viewer reads only the stylesheets that apply, and the copy keeps
 the others as written.
 
-**Unreleased (#192):** `document.test.ts` checks that a link is read only when ASCII whitespace
-separates `stylesheet` from its other link types: with each of the 20 other spaces that JavaScript's
-`\s` matches, U+000B, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, and
-U+FEFF, after it, before it, or at the start, the link stays a link and nothing is read; with a
-space, a tab, a line feed, a form feed, or a carriage return, literal, which the parser reads as a
-line feed, or as `&#13;`, and in any ASCII case, it is read. Such a link names no stylesheet set,
-and an `alternate` one so joined applies nothing. An image whose `src` holds U+00A0 and a name
+`rel` whitespace coverage (#192): `document.test.ts` checks that a link is read only when ASCII
+whitespace separates `stylesheet` from its other link types: with each of the 20 other spaces that
+JavaScript's `\s` matches, U+000B, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F,
+U+3000, and U+FEFF, after it, before it, or at the start, the link stays a link and nothing is read;
+with a space, a tab, a line feed, a form feed, or a carriage return, literal, which the parser reads
+as a line feed, or as `&#13;`, and in any ASCII case, it is read. Such a link names no stylesheet
+set, and an `alternate` one so joined applies nothing. An image whose `src` holds U+00A0 and a name
 between ASCII spaces, a `srcset` with U+00A0 inside a URL, and a `srcset` whose URLs a form feed and
 a tab end are looked up by those names; such a reference stays as written when only the name without
 the space would match. `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest a page of 25
@@ -511,15 +515,15 @@ ASCII whitespace, all five on Chromium 150 and those of a space and a line feed 
 shows the images of the names with U+00A0. In the viewer, the copy applies and reads the five links
 of ASCII whitespace, and shows those images, not the files of the names without U+00A0.
 
-**Unreleased (#148):** `document.test.ts` checks that the content of a `<noscript>`, in the head and
-in the body, is prepared as the rest of the page, as a frame that runs no scripts shows it, and that
-the copy keeps the empty line that starts a `<pre>`, a `<textarea>`, or a `<listing>`.
-`resources.e2e.ts` checks in Obsidian 1.5.3 and the latest that a page with a `<noscript>` in its
-head and in its body shows both, with the stylesheet set that the first one's title names, and that
-a `<pre>` keeps its empty line.
+`<noscript>` and empty line coverage (#148): `document.test.ts` checks that the content of a
+`<noscript>`, in the head and in the body, is prepared as the rest of the page, as a frame that runs
+no scripts shows it, and that the copy keeps the empty line that starts a `<pre>`, a `<textarea>`,
+or a `<listing>`. `resources.e2e.ts` checks in Obsidian 1.5.3 and the latest that a page with a
+`<noscript>` in its head and in its body shows both, with the stylesheet set that the first one's
+title names, and that a `<pre>` keeps its empty line.
 
-**Unreleased (#252):** `rendered.test.ts` checks that the frame's sandbox never lets a page run
-scripts, and `viewer.e2e.ts` in Obsidian 1.5.3 and the latest that a page's own do not run.
+Script and web coverage (#252): `rendered.test.ts` checks that the frame's sandbox never lets a page
+run scripts, and `viewer.e2e.ts` in Obsidian 1.5.3 and the latest that a page's own do not run.
 `document.test.ts` checks that the copy's policy allows the vault's files, `data:` URLs, and inline
 styles alone, and that the copy drops what has Chromium look up or connect to a server: the `href`
 of `dns-prefetch` and `preconnect` links, also in shadow roots and templates, and a `<meta>` that
@@ -533,10 +537,10 @@ nothing of the hints, for which Chromium makes none outside Obsidian either, and
 name lookups: that a `dns-prefetch` in a `srcdoc` or `data:` frame still causes one was measured
 once, with a resolver that logs, in both versions.
 
-**Unreleased (#199):** `document.test.ts` checks that a link's tooltip names the file that its
+U+00A0 link coverage (#199): `document.test.ts` checks that a link's tooltip names the file that its
 `href` resolves to with only ASCII whitespace stripped from its ends: with a no-break space before
-its name, the file of the name with it, also where only the name without it would be found by
-name, and with line feeds, spaces, tabs, and form feeds, the file of the name without them.
+its name, the file of the name with it, also where only the name without it would be found by name,
+and with line feeds, spaces, tabs, and form feeds, the file of the name without them.
 `links.test.ts` checks that a click opens the same file and hands Obsidian's link resolution the
 same reference. `links.e2e.ts` checks in Obsidian 1.5.3 and the latest a page with such links, a
 file whose name starts with U+00A0, written into the vault by its exact name, and a decoy without
@@ -623,9 +627,9 @@ its breakages and of the behavior before it.
   mark's text, or the mark of a declaration that stayed a template, for the mark: `split.test.ts`
   (and `document.test.ts` for the marks), and `split.e2e.ts` (#124).
 
-**Unreleased (#199):** Reading a click's `href` as written and trimming a tooltip's with `trim`,
-or trimming both with `trim`: the tests of U+00A0 in `document.test.ts` and `links.test.ts`. The
-first also fails the test of U+00A0 in `links.e2e.ts`.
+U+00A0 in links (#199): reading a click's `href` as written and trimming a tooltip's with `trim`, or
+trimming both with `trim`: the tests of U+00A0 in `document.test.ts` and `links.test.ts`. The first
+also fails the test of U+00A0 in `links.e2e.ts`.
 
 ### A page's place across a tab's move
 
@@ -639,8 +643,9 @@ first also fails the test of U+00A0 in `links.e2e.ts`.
 - Treating only a part without a box as closed: both tests of a part closed again, and
   `move.test.ts`'s tests of those parts and of a page inside `display: contents`.
 
-**Unreleased (#157):** The view as 0.6.0 has it fails five of `move.e2e.ts`'s tests of the
-reader's scrolling of the split view's source during a move. Each of these fails a unit test:
+The split view's source during a move (#157): the view as 0.6.0 has it fails five of `move.e2e.ts`'s
+tests of the reader's scrolling of the split view's source during a move. Each of these fails a unit
+test:
 
 - In `placeNextDocument`: following the placed page whatever the reader scrolled, also when the
   page was at its top before the move; passing over the source's earlier scrolling also after the
@@ -655,12 +660,12 @@ reader's scrolling of the split view's source during a move. Each of these fails
   a lost place before Chromium reports it; and doing so still after the next frame, or after a
   scroll event. `source.test.ts`.
 
-**Unreleased (#162, #167):** In `move.e2e.ts`, a build without each part of the fix fails only that
-part's tests: not finding the find matches again after a move, the two tests of the matches; the
-find bar not telling the kept place of its scroll, the four tests of its scroll to the source's
-start with a layout change or resize in the same task; and modifier keys counting as the reader's
-input, the modifier key's test on 1.5.3, where Obsidian does not put a moved source back itself.
-Each of these fails a unit test:
+The find bar after a move (#162, #167): in `move.e2e.ts`, a build without each part of the fix fails
+only that part's tests: not finding the find matches again after a move, the two tests of the
+matches; the find bar not telling the kept place of its scroll, the four tests of its scroll to the
+source's start with a layout change or resize in the same task; and modifier keys counting as the
+reader's input, the modifier key's test on 1.5.3, where Obsidian does not put a moved source back
+itself. Each of these fails a unit test:
 
 - Not finding the matches again after a move, or only when their ranges collapsed, or only in
   another window; and finding them again in the rendered view. `find.test.ts`.
@@ -669,10 +674,10 @@ Each of these fails a unit test:
 - Modifier keys counting as the reader's input: in the source's guard, `source.test.ts`; in placing
   the page again when it loads and in the watch of the reader, `move.test.ts`.
 
-**Unreleased (#165, #175):** The view before these changes fails both of `move.e2e.ts`'s tests of
-the find bar's delay, and on 1.5.3 both tests of the split view in a new window whose app.css
-arrives after the view has followed the page. They pass on 1.15.1, whose source lines
-have their height without app.css. Each of these fails a unit test:
+A new window (#165, #175): the view before these changes fails both of `move.e2e.ts`'s tests of the
+find bar's delay, and on 1.5.3 both tests of the split view in a new window whose app.css arrives
+after the view has followed the page. They pass on 1.15.1, whose source lines have their height
+without app.css. Each of these fails a unit test:
 
 - Clearing the find bar's timer through the view's window, setting it through the window that the
   bar was made in, and not cancelling it at the next key: `find.test.ts`.
@@ -689,7 +694,7 @@ have their height without app.css. Each of these fails a unit test:
   the signal or the first change, from the first report whatever its size, or by the height only;
   and not measuring again when asked. `split.test.ts`.
 
-**Unreleased (#178):** The view before this change fails 11 of `move.e2e.ts`'s 14 tests of a tab
+A tab shown again (#178): the view before this change fails 11 of `move.e2e.ts`'s 14 tests of a tab
 that Obsidian shows again after hiding it; the reader's scroll to the page's top, the **Source**
 view, and a page that scrolls inside a column pass, since Chromium keeps their places. Each of these
 fails the `move.e2e.ts` test named:
@@ -720,7 +725,8 @@ Each of these fails a unit test, in `move.test.ts` or `split.test.ts`:
   there; and leaving the hold on when the frame drops its document.
 - The find bar not telling the page's kept place.
 
-**Unreleased (#182, #186):** Each of these fails the `move.e2e.ts` tests named:
+Another width, and a hidden tab's move (#182, #186): each of these fails the `move.e2e.ts` tests
+named:
 
 - Going back as far down as it was, whatever it showed: the three tests of a narrowed view.
 - The split view's source without its line: the narrowed split view where the source led.
@@ -754,7 +760,8 @@ go back to the page's top. Each of these fails a unit test, in `move.test.ts` or
 - In the view: the hidden page's own place at `pagehide`, or the kept place also for a page that
   shows; and the frame's hiding not recorded, or never ended.
 
-**Unreleased (#189, #195):** Each of these fails the `move.e2e.ts` tests named:
+The source's line, and the side that leads (#189, #195): each of these fails the `move.e2e.ts` tests
+named:
 
 - The **Source** view without its line: its five tests of a tab group, a new window, a narrowed
   view, and a hidden tab's move.
@@ -776,25 +783,25 @@ source's line only once its scrolling settles, which a host test of #165 shows o
 moves within 100 ms of the scroll; and the line place, or the watch of the **Source** view, taking
 a source with no width for one that can tell.
 
-**Unreleased (#218):** Each of these fails a test of a source alone in the view in `split.test.ts`,
-or of the view's in `source.test.ts`: taking its first report in another window for the reader's
-scrolling; settling at that report, whatever it finds; not settling at all; taking its reports for
-Obsidian's also after the reader's input or the find bar's scroll there; noticing only its first
-move, or only moves with a report; having the same rule for a source that follows a page; and a view
-whose source is not alone.
+The **Source** view alone in a new window (#218): each of these fails a test of a source alone in
+the view in `split.test.ts`, or of the view's in `source.test.ts`: taking its first report in
+another window for the reader's scrolling; settling at that report, whatever it finds; not settling
+at all; taking its reports for Obsidian's also after the reader's input or the find bar's scroll
+there; noticing only its first move, or only moves with a report; having the same rule for a source
+that follows a page; and a view whose source is not alone.
 
-**Unreleased (#201):** Each of these fails the `move.e2e.ts` tests of a page that showed for a
-moment in every run, on both versions, and `move.test.ts`:
+A page that showed for a moment (#201): each of these fails the `move.e2e.ts` tests of a page that
+showed for a moment in every run, on both versions, and `move.test.ts`:
 
 - Measuring a page elsewhere than it was last reported: the settling that ends as the tab shows
   again.
 - Counting the showing's report of its layout, or going back as far down as it was whatever it
   showed: both.
 
-**Unreleased (#257):** Each of these fails `split.test.ts`'s test of a search that runs again as
-another file opens, and one of the two tests of it in `split.e2e.ts`, on both hosts: not counting
-the find bar's scroll of the source before the page first shows, and scrolling to the match again
-when it does. The second also fails `split.test.ts`'s test of the find bar after a move.
+A search as the next file opens (#257): each of these fails `split.test.ts`'s test of a search that
+runs again as another file opens, and one of the two tests of it in `split.e2e.ts`, on both hosts:
+not counting the find bar's scroll of the source before the page first shows, and scrolling to the
+match again when it does. The second also fails `split.test.ts`'s test of the find bar after a move.
 
 ### Stylesheets and resources
 
@@ -827,7 +834,7 @@ when it does. The second also fails `split.test.ts`'s test of the find bar after
   style tests (#143). The preparation before #143 also fails the viewer test of `<style>`
   text in `resources.e2e.ts`.
 
-**Unreleased (#147):** Each of these fails the check named in `document.test.ts`; the preparation
+Stylesheet types (#147): each of these fails the check named in `document.test.ts`; the preparation
 before #147 also fails the viewer test of types in `resources.e2e.ts`:
 
 - Preparing every `<style>`, whatever its type: the `<style>` test, the SVG `<style>` test, and the
@@ -843,8 +850,8 @@ before #147 also fails the viewer test of types in `resources.e2e.ts`:
 - Counting any `<style>` or stylesheet link as the page's own styles: the reading style tests of
   #143 and #147.
 
-**Unreleased (#151):** Each of these fails the check named, in `resources.e2e.ts` unless only a
-unit test is named:
+Layers and support conditions (#151): each of these fails the check named, in `resources.e2e.ts`
+unless only a unit test is named:
 
 - Leaving out imports into layers: the viewer test, and the block form tests in `document.test.ts`.
 - Putting the layer outside the conditions: the viewer test, and `document.test.ts`.
@@ -854,7 +861,7 @@ unit test is named:
 - Reading any text in `layer()` as a name, or one that starts with a number, taking in a scoped
   import, or putting empty support conditions in a block: `css.test.ts` and `document.test.ts`.
 
-**Unreleased (#152):** Each of these fails the check named, also the viewer test in
+Left-out imports (#152): each of these fails the check named, also the viewer test in
 `resources.e2e.ts` where it is named:
 
 - No `@layer` statement for an import that is left out: the viewer test, and `document.test.ts`. One
@@ -869,7 +876,7 @@ unit test is named:
   and of a link's `<style>` in `document.test.ts`.
 - Reading no comment beside a dot in a layer name: `css.test.ts`, and the viewer test.
 
-**Unreleased (#154):** Each of these fails the check named:
+Stylesheet limits (#154): each of these fails the check named:
 
 - No limit on how many links and imports a page follows: `document.stress.ts`'s test of small
   stylesheets, within a second, and five tests in `document.test.ts`.
@@ -887,7 +894,7 @@ unit test is named:
   after each. Reusing stylesheets at every depth: the counting test, the test of preparing again
   after the text limit, and both fan-out stress tests.
 
-**Unreleased (#155):** Each of these fails the check named in `document.test.ts`:
+The ends of a page's stylesheets (#155): each of these fails the check named in `document.test.ts`:
 
 - Not closing a linked stylesheet: the tests of a last import, of the URL at its end, of one text
   for a link and an import, and of a linked stylesheet's stray `}`.
@@ -897,7 +904,7 @@ unit test is named:
 - Dropping a stylesheet's own stray `}` from its prepared result: the stray `}` tests of #139,
   #154, and #155.
 
-**Unreleased (#169):** Each of these fails the check named in `document.test.ts`; the preparation
+Stylesheet sets (#169): each of these fails the check named in `document.test.ts`; the preparation
 before #169 also fails the viewer test of stylesheet sets in `resources.e2e.ts`:
 
 - A `<meta http-equiv="Default-Style">` that names no set, or no alternate link that applies: the
@@ -910,7 +917,7 @@ before #169 also fails the viewer test of stylesheet sets in `resources.e2e.ts`:
 - Finding by name the files of every `<style>`, whatever its set: the test of what the copy keeps.
 - A page's own styles counted whatever their set: the test of the reading style.
 
-**Unreleased (#177):** Each of these fails the check named:
+The text limit (#177): each of these fails the check named:
 
 - Not counting what making URLs absolute adds: `document.stress.ts`, and most of the text limit
   tests in `document.test.ts`.
@@ -940,8 +947,8 @@ before #169 also fails the viewer test of stylesheet sets in `resources.e2e.ts`:
 - Taking nothing from the discard limit for a page's `<style>` before a later `<base>` whose URLs
   would not fit: the test of two such `<style>` elements.
 
-**Unreleased (#179):** Each of these fails the check named in `document.test.ts` unless another is
-named; the preparation before #179 also fails the viewer test of `image-set()` strings in
+`image-set()` strings (#179): each of these fails the check named in `document.test.ts` unless
+another is named; the preparation before #179 also fails the viewer test of `image-set()` strings in
 `resources.e2e.ts`:
 
 - Rewriting only the URL tokens of a copied stylesheet: the tests of strings made absolute, of
@@ -953,9 +960,9 @@ named; the preparation before #179 also fails the viewer test of `image-set()` s
 - Taking the strings of any block after the name `image-set`, as in `image-set{content:"a.png"}`:
   `css.test.ts`.
 
-**Unreleased (#185):** Each of these fails the check named in `document.test.ts` unless another is
-named; the preparation before #185 also fails both viewer tests of a late `<base>` in
-`resources.e2e.ts`:
+A late `<base>` and stylesheets (#185): each of these fails the check named in `document.test.ts`
+unless another is named; the preparation before #185 also fails both viewer tests of a late `<base>`
+in `resources.e2e.ts`:
 
 - Taking an SVG `<base>`, or one of a `data:` or `javascript:` URL, or letting a later `<base>`
   apply after an ignored `data:` one: the test of the base that applies.
@@ -973,8 +980,9 @@ named; the preparation before #185 also fails both viewer tests of a late `<base
   before comparing it with the room: the test of shortening and of the room.
 - Keeping the URLs of a `<style>` without imports as written: five tests.
 
-**Unreleased (#187, #198):** Each of these fails the check named in `document.test.ts`; the
-preparations before #187 and #198 also fail their viewer tests in `resources.e2e.ts`:
+A late `<base>` and resource attributes (#187, #198): each of these fails the check named in
+`document.test.ts`; the preparations before #187 and #198 also fail their viewer tests in
+`resources.e2e.ts`:
 
 - Resolving every resource attribute against the copy's `<base>`: the tests of resource attributes
   before a later `<base>`.
@@ -992,7 +1000,7 @@ preparations before #187 and #198 also fail their viewer tests in `resources.e2e
 - Looking up an element's attribute names in an object, which makes a page with a `<constructor>`
   element fail to prepare: the test of it.
 
-**Unreleased (#192):** Each of these fails the check named in `document.test.ts`; the preparation
+`rel` whitespace (#192): each of these fails the check named in `document.test.ts`; the preparation
 before #192 also fails the viewer test of ASCII whitespace in `resources.e2e.ts`:
 
 - Splitting `rel` on JavaScript's whitespace: the tests of links and of stylesheet sets.
@@ -1006,8 +1014,8 @@ Lowercasing `rel` with `toLowerCase` instead of in ASCII passes every test: no c
 ASCII capital lowercases into a letter of `stylesheet` or `alternate`, so that part only keeps the
 rule exact.
 
-**Unreleased (#194):** Each of these fails the check named; the preparation before #194 also fails
-the viewer test of `style` attributes left open in `resources.e2e.ts`:
+The ends of `style` attributes (#194): each of these fails the check named; the preparation before
+#194 also fails the viewer test of `style` attributes left open in `resources.e2e.ts`:
 
 - Reading an attribute as written to make its references absolute, or to find them by name: the test
   of each in `document.test.ts`.
@@ -1017,7 +1025,8 @@ the viewer test of `style` attributes left open in `resources.e2e.ts`:
   `document.test.ts`.
 - Closing an attribute as a stylesheet, with a rule's `{}`: the test of closers in `css.test.ts`.
 
-**Unreleased (#183, #184):** Each of these fails the check named in `document.test.ts`:
+What else the text limit counts (#183, #184): each of these fails the check named in
+`document.test.ts`:
 
 - Not counting what attributes, a `srcset`, tooltips, or references found by name in stylesheets add:
   the test of each.
@@ -1026,7 +1035,7 @@ the viewer test of `style` attributes left open in `resources.e2e.ts`:
 - Not counting the escapes of a linked stylesheet, or of an SVG `<style>`: the test of `</style`, or
   of an SVG `<style>`'s text. Counting those of the page's own text too: the test of it.
 
-**Unreleased (#158):** Each of these fails the check named; the preparation before #158 also fails
+Responsiveness (#158): each of these fails the check named; the preparation before #158 also fails
 the host test of a large stylesheet in `resources.e2e.ts`:
 
 - Giving the window no turns, giving one after any work, however little, or never starting a slice
@@ -1036,13 +1045,13 @@ the host test of a large stylesheet in `resources.e2e.ts`:
   one that shows the end of unwanted work as an error: the tests of ending.
 - Scanning a stylesheet's tokens, or its references, in one step: the test of scanning in steps.
 
-**Unreleased (#148):** Keeping no line feed before a `<pre>`'s text fails the viewer test of
+Empty lines (#148): keeping no line feed before a `<pre>`'s text fails the viewer test of
 `<noscript>` and empty lines in `resources.e2e.ts`, and that, or one in SVG too, the test of empty
 lines in `document.test.ts`.
 
-**Unreleased (#252):** Keeping the hints' `href`, or the `<meta>` for lookups: the test of them in
-`document.test.ts`. Dropping the copy's policy: `document.test.ts`, and the viewer test of files on
-the web in `resources.e2e.ts`.
+Scripts and the web (#252): keeping the hints' `href`, or the `<meta>` for lookups: the test of them
+in `document.test.ts`. Dropping the copy's policy: `document.test.ts`, and the viewer test of files
+on the web in `resources.e2e.ts`.
 
 ### The test harness
 
@@ -1068,49 +1077,49 @@ the web in `resources.e2e.ts`.
 - Obsidian 1.5.0 to 1.5.2, which the manifest allows, were Insider builds that need an account to
   download; 1.5.3 is the oldest version tested. The versions between 1.5.3 and the latest are not
   tested.
-- **Unreleased (#147):** which `<style>` and `<link>` elements Chromium applies was measured by
-  their `type` and a link's `disabled` attribute. A link's `rel` values other than `stylesheet` and
-  `alternate stylesheet`, and its `media`, are not measured in Obsidian. **Unreleased (#169):**
-  titles and `alternate stylesheet` links are measured there, as the coverage of #169 describes.
-  **Unreleased (#192):** so is what splits a link's `rel`: Chromium 150, in Obsidian 1.15.1, splits
-  it on ASCII whitespace, as the viewer does, but Chromium 114, in Obsidian 1.5.3, only on spaces
-  and line feeds. There, a link whose `rel` has a tab, a form feed, or a carriage return before or
-  after `stylesheet` loads nothing, but the viewer reads it, and the copy applies it as a `<style>`.
-  The parser keeps a carriage return only from a character reference, `&#13;`, and reads a literal
-  one as a line feed. The review of #197 measured the carriage return on both hosts. The versions
-  between them are not tested.
-- **Unreleased (#169):** which titled stylesheets apply is decided from the page as it is parsed. A
-  titled stylesheet inside `<noscript>` names the set, as in a browser that runs no scripts.
-- **Unreleased (#148):** the frame parses the copy, not the tree that preparing made, and HTML
-  cannot write every tree so that it parses as the same one. An `<mglyph>` in a table in MathML's
-  `<mtext>` is moved out of the table as an HTML element, and parsed as a MathML one in the copy,
-  where a `<style>` inside it holds markup that preparing took for text. That was measured on both
-  hosts, as was that neither follows a refresh that only the frame's parse creates, in a sandboxed
-  frame without the view's listeners too; no other element that only that parse creates was. The
-  copy is not parsed again to compare the trees, which would double the parsing of every page for
-  markup that no known page has. A carriage return from `&#13;` before a `<pre>`'s text reads as a
-  line feed in the copy, as the review of #209 saw in Chrome 158
+- Which `<style>` and `<link>` elements Chromium applies was measured by their `type` and a link's
+  `disabled` attribute (#147). A link's `rel` values other than `stylesheet` and
+  `alternate stylesheet`, and its `media`, are not measured in Obsidian. Titles and
+  `alternate stylesheet` links are measured there, as the coverage of #169 describes. So is what
+  splits a link's `rel` (#192): Chromium 150, in Obsidian 1.15.1, splits it on ASCII whitespace, as
+  the viewer does, but Chromium 114, in Obsidian 1.5.3, only on spaces and line feeds. There, a link
+  whose `rel` has a tab, a form feed, or a carriage return before or after `stylesheet` loads
+  nothing, but the viewer reads it, and the copy applies it as a `<style>`. The parser keeps a
+  carriage return only from a character reference, `&#13;`, and reads a literal one as a line feed.
+  The review of #197 measured the carriage return on both hosts. The versions between them are not
+  tested.
+- Which titled stylesheets apply is decided from the page as it is parsed (#169). A titled
+  stylesheet inside `<noscript>` names the set, as in a browser that runs no scripts.
+- The frame parses the copy, not the tree that preparing made, and HTML cannot write every tree so
+  that it parses as the same one (#148). An `<mglyph>` in a table in MathML's `<mtext>` is moved out
+  of the table as an HTML element, and parsed as a MathML one in the copy, where a `<style>` inside
+  it holds markup that preparing took for text. That was measured on both hosts, as was that neither
+  follows a refresh that only the frame's parse creates, in a sandboxed frame without the view's
+  listeners too; no other element that only that parse creates was. The copy is not parsed again to
+  compare the trees, which would double the parsing of every page for markup that no known page has.
+  A carriage return from `&#13;` before a `<pre>`'s text reads as a line feed in the copy, as the
+  review of #209 saw in Chrome 158
   ([#148](https://github.com/viell-dev/slop-html-page-viewer/issues/148)).
-- **Unreleased (#158):** Obsidian does not respond while Chromium parses a page, as the viewer
-  parses its file and the frame the copy. On the tested hosts the frame's parse of a `<style>` of 14
-  million characters stopped the window's timers for 0.75 to 0.85 s, as parsing a stylesheet is one
-  task in Chromium. Passes over a stylesheet that are not in steps, such as following its rules,
-  take up to about 0.1 s for 8 million characters and 0.2 s for 16 million.
-- **Unreleased (#185):** which base a stylesheet resolves against follows where it stands in the
-  prepared tree, which is taken for the order in which the HTML parser made its elements. It is not
-  always that order: the parser puts a `<base>` inside a `<table>` before the table, which it made
-  first, so Chromium resolves the table's `style` attribute against the page and the viewer against
-  the `<base>`; and it gives the first `<body>` the attributes of a second `<body>` tag after the
+- Obsidian does not respond while Chromium parses a page, as the viewer parses its file and the
+  frame the copy (#158). On the tested hosts the frame's parse of a `<style>` of 14 million
+  characters stopped the window's timers for 0.75 to 0.85 s, as parsing a stylesheet is one task in
+  Chromium. Passes over a stylesheet that are not in steps, such as following its rules, take up to
+  about 0.1 s for 8 million characters and 0.2 s for 16 million.
+- Which base a stylesheet resolves against follows where it stands in the prepared tree, which is
+  taken for the order in which the HTML parser made its elements (#185). It is not always that
+  order: the parser puts a `<base>` inside a `<table>` before the table, which it made first, so
+  Chromium resolves the table's `style` attribute against the page and the viewer against the
+  `<base>`; and it gives the first `<body>` the attributes of a second `<body>` tag after the
   `<base>`, which Chromium resolves against the `<base>` and the viewer against the page. The review
-  of #188 measured both in Chrome 158 and on both hosts. **Unreleased (#187):** the same holds for
-  the page's resource attributes. A `<style>` or a `style` attribute before the `<base>` whose URLs
-  would not fit in the text limit made absolute keeps them as written, so in the frame they resolve
-  against the `<base>`: no markup gives one element a base of its own.
-- **Unreleased (#185):** an element after the `<base>` that repeats one before it resolves against
-  the `<base>` in the copy, where Chromium can resolve it against the page: it reuses the attributes
-  that it parsed, with their parsed `style`, for an element with the same tag and the same
-  attributes in the same order. The review of #188 measured which folder the repeat's image came
-  from, in served pages and in the viewer on both hosts:
+  of #188 measured both in Chrome 158 and on both hosts. The same holds for the page's resource
+  attributes (#187). A `<style>` or a `style` attribute before the `<base>` whose URLs would not fit
+  in the text limit made absolute keeps them as written, so in the frame they resolve against the
+  `<base>`: no markup gives one element a base of its own.
+- An element after the `<base>` that repeats one before it resolves against the `<base>` in the
+  copy, where Chromium can resolve it against the page (#185): it reuses the attributes that it
+  parsed, with their parsed `style`, for an element with the same tag and the same attributes in the
+  same order. The review of #188 measured which folder the repeat's image came from, in served pages
+  and in the viewer on both hosts:
 
   | After the `<base>`, compared with one before it | Chrome 158 | 1.15.1 (150) | 1.5.3 (114) | Viewer |
   | ----------------------------------------------- | ---------- | ------------ | ----------- | ------ |
@@ -1127,13 +1136,12 @@ the web in `resources.e2e.ts`.
   `<base>` give each element attributes of its own
   ([#191](https://github.com/viell-dev/slop-html-page-viewer/issues/191)).
 
-- **Unreleased (#187):** Chromium resolves the URL of an image, a picture's source, and an SVG
-  `<use>` as it parses the element, so always before a later `<base>`. It resolves those of image
-  inputs, posters, video, audio, and their sources, text tracks, and SVG `<image>` later, when it
-  lays the element out or starts to load it: against the page if it has not parsed the `<base>` by
-  then, against the `<base>` if it has. Which comes first depends on the page. In served pages in
-  Obsidian 1.5.3 and 1.15.1, which #187's measurements and the review of #197 ran three to six times
-  each:
+- Chromium resolves the URL of an image, a picture's source, and an SVG `<use>` as it parses the
+  element, so always before a later `<base>` (#187). It resolves those of image inputs, posters,
+  video, audio, and their sources, text tracks, and SVG `<image>` later, when it lays the element
+  out or starts to load it: against the page if it has not parsed the `<base>` by then, against the
+  `<base>` if it has. Which comes first depends on the page. In served pages in Obsidian 1.5.3 and
+  1.15.1, which #187's measurements and the review of #197 ran three to six times each:
   - **A short page that the parser reads in one go**, with the `<base>` a few elements later and no
     script that the parser waits for: an image input, a poster, SVG `<image>`, and a `background`
     attribute came from the `<base>`'s folder in every run on both hosts, and an `<img>` from the
@@ -1150,11 +1158,11 @@ the web in `resources.e2e.ts`.
   with such a script. For a short page, `main` at `c853231`, whose copy left them to its `<base>`,
   showed the second kind as Chromium does, and this change does not: that is the cost of one rule
   for every page. `resources.e2e.ts` delays the served page's script before the `<base>`, which
-  fixes the order for all of them; it does not test the other order. **Unreleased (#198):** SVG
-  `<feImage>` is of the first kind, and `background` attributes, also of `<col>` and `<colgroup>`,
-  of the second. In served pages on both hosts, in 6 of 6 runs of a short page, each `<feImage>`
-  came from the page's folder and each background from the `<base>`'s; in 3 of 3 runs with a script
-  before the `<base>` that the parser waits for, every one came from the page's.
+  fixes the order for all of them; it does not test the other order. SVG `<feImage>` is of the first
+  kind, and `background` attributes, also of `<col>` and `<colgroup>`, of the second (#198). In
+  served pages on both hosts, in 6 of 6 runs of a short page, each `<feImage>` came from the page's
+  folder and each background from the `<base>`'s; in 3 of 3 runs with a script before the `<base>`
+  that the parser waits for, every one came from the page's.
 
 - A text track from the vault does not load. Obsidian 1.5.3 and 1.15.1 refuse it as an "unsafe
   attempt to load URL" of another origin than the frame's, unless its video has a `crossorigin`
@@ -1177,33 +1185,33 @@ the web in `resources.e2e.ts`.
   on 1.15.1 and not on 1.5.3
   ([#196](https://github.com/viell-dev/slop-html-page-viewer/issues/196)).
 
-- **Unreleased (#179):** a string that reaches `image-set()` only through `var()`, as in
-  `--icon: "icon.png"` and `image-set(var(--icon) 1x)`, is not between that function's parentheses
-  in the stylesheet's text, so the copy keeps it as written. Chromium resolves it against the
-  stylesheet that declares the property: the review of #188 measured, in Chrome 158 and on both
-  hosts, that such a string in `css/set.css` loads `css/n8.png`, while the viewer shows `n8.png`
-  beside the page. Whether Obsidian's Chromium supports `image()` and `src()`, whose strings are
-  URLs too, is checked only in the two tested versions, which support neither.
-- **Unreleased (#155):** closing a page's own stylesheet at its end can change what Chromium
-  computes from a custom property whose value the stylesheet leaves open: Chromium keeps the value
-  as text, with the closers, and puts it where the property is used. With
+- A string that reaches `image-set()` only through `var()`, as in `--icon: "icon.png"` and
+  `image-set(var(--icon) 1x)`, is not between that function's parentheses in the stylesheet's text,
+  so the copy keeps it as written (#179). Chromium resolves it against the stylesheet that declares
+  the property: the review of #188 measured, in Chrome 158 and on both hosts, that such a string in
+  `css/set.css` loads `css/n8.png`, while the viewer shows `n8.png` beside the page. Whether
+  Obsidian's Chromium supports `image()` and `src()`, whose strings are URLs too, is checked only in
+  the two tested versions, which support neither.
+- Closing a page's own stylesheet at its end can change what Chromium computes from a custom
+  property whose value the stylesheet leaves open (#155): Chromium keeps the value as text, with the
+  closers, and puts it where the property is used. With
   `<style>p { margin-left: calc(var(--x) * 2) }</style><style>p { --x: (1px + 2px</style>`, headless
   Chrome 158 computes `margin-left` as 5px from the text as written and as 6px from the copy's
   closed text. This was not measured in Obsidian.
-- **Unreleased (#151):** whether Obsidian's Chromium applies an import's support conditions is read
-  from its `CSSImportRule`, which has `supportsText` in Chromium 150 and not in 114. Only those two
+- Whether Obsidian's Chromium applies an import's support conditions is read from its
+  `CSSImportRule`, which has `supportsText` in Chromium 150 and not in 114 (#151). Only those two
   were measured; the versions between them are not tested.
-- **Unreleased (#152):** an imported stylesheet's `@namespace` rule still applies to the rules after
-  it in the copy, or does not apply after another stylesheet's rules, and no test covers it.
-- **Unreleased (#177):** an import into a named layer counts what would declare the layer without
-  its stylesheet, also where the copy takes the stylesheet in, so the limit can count a little more
-  than the copy holds for each of them. No test opens a page of #177's, #183's, or #184's sizes in
-  Obsidian; the counting happens in preparation, which the unit tests run.
-- **Unreleased (#183, #184):** the text limit does not count what serializing adds to the page's own
-  text and attributes, such as an unescaped `&`, nor what closes a page's own stylesheets, the marks
-  of declared shadow roots, or the tags of `<style>` elements in place of links: each is at most about
-  as long as the markup that it is for, so it grows with the page alone. An attribute counts as it
-  grows in whichever of Chromium 114 and 150 it grows more, as only 150 writes `<` and `>` in one as
+- An imported stylesheet's `@namespace` rule still applies to the rules after it in the copy, or
+  does not apply after another stylesheet's rules, and no test covers it (#152).
+- An import into a named layer counts what would declare the layer without its stylesheet, also
+  where the copy takes the stylesheet in, so the limit can count a little more than the copy holds
+  for each of them (#177). No test opens a page of #177's, #183's, or #184's sizes in Obsidian; the
+  counting happens in preparation, which the unit tests run.
+- The text limit does not count what serializing adds to the page's own text and attributes, such as
+  an unescaped `&`, nor what closes a page's own stylesheets, the marks of declared shadow roots, or
+  the tags of `<style>` elements in place of links (#183, #184): each is at most about as long as
+  the markup that it is for, so it grows with the page alone. An attribute counts as it grows in
+  whichever of Chromium 114 and 150 it grows more, as only 150 writes `<` and `>` in one as
   references. Where preparing makes a later reference shorter, what it counted before is not given
   back.
 - The bundle check in `policy.test.ts` sees only the plugin's own code. Obsidian's TextFileView,
@@ -1220,65 +1228,64 @@ the web in `resources.e2e.ts`.
   do not reach. The tests check the attributes that Chromium shows as tooltips. On 2026-11-17,
   moving the display's own pointer over the links and capturing the whole screen showed them in
   Obsidian 1.5.3 and 1.15.1.
-- Obsidian 1.5.3 and 1.15.1 name an SVG link from nothing inside a `<foreignObject>`, which
-  Chrome 157 includes. The viewer gives such a link no tooltip, which would replace that name, so
-  on those versions a link around HTML without a label of its own has neither (#117).
+- Obsidian 1.5.3 and 1.15.1 name an SVG link from nothing inside a `<foreignObject>`, which Chrome
+  157 includes. The viewer gives such a link no tooltip, which would replace that name, so on those
+  versions a link around HTML without a label of its own has neither (#117).
 - After a tab moves (#126), the view stops placing its page again once the reader presses a key or a
   pointer button, touches the screen, or turns the mouse wheel, in the page or elsewhere in the
   view. `move.e2e.ts` scrolls with the mouse wheel. `move.test.ts` stops the placement with each of
   the four kinds of input in jsdom, which does not show that Chromium sends them where the view
   listens. A page inside an element with `display: contents`, and a part that a page hides with
-  `display: none`, are tested only in `move.test.ts`. **Unreleased (#167):** a modifier key alone,
-  which scrolls nothing, does not stop the placement, as `move.test.ts` tests.
-- **Unreleased (#157):** `move.e2e.ts` scrolls the split view's source at a moment of a tab's move
-  with a wheel or pointer event and the source's `scrollTop`, since WebDriver's input cannot be
-  timed to a task, and it instruments the frame's window to find the task in which the view places
-  the page. Chromium reports the source's scrolling before the page's in one frame; traces in
-  Obsidian 1.5.3 and 1.15.1 measured that for #157, and the committed tests pass in either order.
-  Whether Chromium reports a scroll made before the page shows again before or after the view
-  places it depends on its next frame; `move.test.ts` tests both. Only `move.test.ts` tests that
-  an input still being dispatched when the frame drops the page, as a hotkey that moves the tab, is
-  not the reader's. For one frame after the reader's input in a source, the view does not take the
-  source at its start for one that lost its place; the tests give that input as a dispatched event.
-  On 1.5.3, that frame can keep a place that a tab's move lost, when a key that scrolls nothing
-  comes in the same frame as a hotkey that moves the tab, as a macro can send them. A modifier key,
-  which such a hotkey sends first, does not count as the reader's input (#167); `move.e2e.ts` gives
-  it as a dispatched event in the task of the move. With real keys, Ctrl and F9 sent with no pause,
-  where F9 moved the tab, left the source at its start in 1 of 6 runs on 1.5.3 without that, and
-  in none of 4 with it. The find bar's scroll of the source is the view's own, and the view keeps
-  where it put the source (#167); `move.e2e.ts` has the find bar scroll and sends the layout change
-  or the resize in one task.
-  **Unreleased (#165):** In a new window, Obsidian 1.5.3 lays the split view's source out before
-  Obsidian's app.css arrives there, and in some moves the view puts the sides in step for that
-  layout, whose lines then move. The view puts the sides in step again at the first size change of
-  the source's lines within 2 seconds of showing the page there. The page leads again, or, where
-  the reader scrolled the source last, the source keeps their line and the page follows it; a
-  source that Chromium has scrolled since, as scroll anchoring would, leads from where it is.
-  **Unreleased (#195):** so does a source that led before the move, from the line that its kept
-  place put it back at, and one that Chromium has left at its end, short of where it led from,
-  keeps its line; only `split.test.ts` tests the end.
-  Styles that arrive later, and later changes of the layout, leave the sides as they are until the
-  next scroll. `move.e2e.ts` holds the new window's app.css back until the view has followed the
-  page, and then the reader's scroll of the source, in every run. On 1.15.1 the source's lines
-  have their height without app.css, so holding it back moves nothing, and the test cannot show a
-  drift there. In the test, the styles mostly arrive more than 250 ms after the view measured the
-  sides, when the view measures them again by itself at the next scroll, so only `split.test.ts`
-  holds that the view measures both sides again at once, and only it holds the guards on keeping
-  the source's line and the page's following of it. A source that the reader scrolled to its start
-  or its end in the fraction of a second before the styles arrive leaves it: to its first line's
-  top, 10 pixels down, or a line or so above its end. The other tests of a move allow a line
-  between the sides.
-- **Unreleased (#162):** `move.e2e.ts` checks the find bar's matches after a move by the highlights
-  that the source's window holds and the boxes of their ranges, not by the pixels painted.
-  `find.e2e.ts` checks what Chromium paints in a page.
-- **Unreleased (#175):** A key typed into the find bar in the same task as its tab's move out of a
-  window that then closes is not searched, since its delay runs in that window. Enter searches it,
-  and the next key does after its delay. `move.e2e.ts` and `find.test.ts` type into the bar after
-  such a move, or before a move to a window that stays open.
-- **Unreleased (#178):** The view puts the page, and the split view's source, back when the
-  ResizeObserver of the frame's window reports that the frame has a size again after it had none,
-  which the HTML standard has a window do before it paints. No test checks the frame that Chromium
-  paints first.
+  `display: none`, are tested only in `move.test.ts`. A modifier key alone, which scrolls nothing,
+  does not stop the placement, as `move.test.ts` tests (#167).
+- `move.e2e.ts` scrolls the split view's source at a moment of a tab's move with a wheel or pointer
+  event and the source's `scrollTop`, since WebDriver's input cannot be timed to a task, and it
+  instruments the frame's window to find the task in which the view places the page (#157). Chromium
+  reports the source's scrolling before the page's in one frame; traces in Obsidian 1.5.3 and 1.15.1
+  measured that for #157, and the committed tests pass in either order. Whether Chromium reports a
+  scroll made before the page shows again before or after the view places it depends on its next
+  frame; `move.test.ts` tests both. Only `move.test.ts` tests that an input still being dispatched
+  when the frame drops the page, as a hotkey that moves the tab, is not the reader's. For one frame
+  after the reader's input in a source, the view does not take the source at its start for one that
+  lost its place; the tests give that input as a dispatched event. On 1.5.3, that frame can keep a
+  place that a tab's move lost, when a key that scrolls nothing comes in the same frame as a hotkey
+  that moves the tab, as a macro can send them. A modifier key, which such a hotkey sends first,
+  does not count as the reader's input (#167); `move.e2e.ts` gives it as a dispatched event in the
+  task of the move. With real keys, Ctrl and F9 sent with no pause, where F9 moved the tab, left the
+  source at its start in 1 of 6 runs on 1.5.3 without that, and in none of 4 with it. The find bar's
+  scroll of the source is the view's own, and the view keeps where it put the source (#167);
+  `move.e2e.ts` has the find bar scroll and sends the layout change or the resize in one task. In a
+  new window, Obsidian 1.5.3 lays the split view's source out before Obsidian's app.css arrives
+  there, and in some moves the view puts the sides in step for that layout, whose lines then move
+  (#165). The view puts the sides in step again at the first size change of the source's lines
+  within 2 seconds of showing the page there. The page leads again, or, where the reader scrolled
+  the source last, the source keeps their line and the page follows it; a source that Chromium has
+  scrolled since, as scroll anchoring would, leads from where it is. So does a source that led
+  before the move, from the line that its kept place put it back at, and one that Chromium has left
+  at its end, short of where it led from, keeps its line; only `split.test.ts` tests the end (#195).
+  Styles that arrive later, and later changes of the layout, also a second one within the 2 seconds,
+  as when the window is resized before its styles arrive, leave the sides as they are until the next
+  scroll, the source up to some lines off
+  ([#260](https://github.com/viell-dev/slop-html-page-viewer/issues/260)). `move.e2e.ts` holds the
+  new window's app.css back until the view has followed the page, and then the reader's scroll of
+  the source, in every run. On 1.15.1 the source's lines have their height without app.css, so
+  holding it back moves nothing, and the test cannot show a drift there. In the test, the styles
+  mostly arrive more than 250 ms after the view measured the sides, when the view measures them
+  again by itself at the next scroll, so only `split.test.ts` holds that the view measures both
+  sides again at once, and only it holds the guards on keeping the source's line and the page's
+  following of it. A source that the reader scrolled to its start or its end in the fraction of a
+  second before the styles arrive leaves it: to its first line's top, 10 pixels down, or a line or
+  so above its end. The other tests of a move allow a line between the sides.
+- `move.e2e.ts` checks the find bar's matches after a move by the highlights that the source's
+  window holds and the boxes of their ranges, not by the pixels painted (#162). `find.e2e.ts` checks
+  what Chromium paints in a page.
+- A key typed into the find bar in the same task as its tab's move out of a window that then closes
+  is not searched, since its delay runs in that window (#175). Enter searches it, and the next key
+  does after its delay. `move.e2e.ts` and `find.test.ts` type into the bar after such a move, or
+  before a move to a window that stays open.
+- The view puts the page, and the split view's source, back when the ResizeObserver of the frame's
+  window reports that the frame has a size again after it had none, which the HTML standard has a
+  window do before it paints (#178). No test checks the frame that Chromium paints first.
   - A scroll that Chromium has yet to report when the tab hides, made in the frame before, is not
     kept: the page or the source goes back to where it was before that scroll.
   - A tab shown again after the frame's window reported it hidden, but before Chromium reported the
@@ -1288,15 +1295,14 @@ the web in `resources.e2e.ts`.
     leave the page where it was.
   - Once the sides are back, the side that led last puts them in step once; only `split.test.ts`
     tests that the sides are measured again for that.
-  - **Unreleased (#182):** The page goes back to the element that was at its top, and the split
-    view's source to the line that was at its top, as the view measured them once their scrolling
-    had settled: once 100 ms of their window's animation frames had passed without a scroll
-    report. Finding that element in every frame of a scroll would show: on 2026-11-19, in Docker on
-    Obsidian 1.5.3 and 1.15.1, it took a median of 1.9 to 2.3 ms, and up to 7.8 ms, in each of 300
-    frames of a scroll through a copy of the corpus's 500-row table, and a median of 11 to 12 ms,
-    and up to 29 ms, through a page of 3,000 paragraphs. Obsidian's `active-leaf-change`, which
-    could have been the moment to measure it once, came 27 to 46 ms after the tab hid, when the
-    page had no layout.
+  - The page goes back to the element that was at its top, and the split view's source to the line
+    that was at its top, as the view measured them once their scrolling had settled (#182): once 100
+    ms of their window's animation frames had passed without a scroll report. Finding that element
+    in every frame of a scroll would show: on 2026-11-19, in Docker on Obsidian 1.5.3 and 1.15.1, it
+    took a median of 1.9 to 2.3 ms, and up to 7.8 ms, in each of 300 frames of a scroll through a
+    copy of the corpus's 500-row table, and a median of 11 to 12 ms, and up to 29 ms, through a page
+    of 3,000 paragraphs. Obsidian's `active-leaf-change`, which could have been the moment to
+    measure it once, came 27 to 46 ms after the tab hid, when the page had no layout.
     - A scroll that comes in steps less than 100 ms apart is searched once, at its end. On the page
       of 3,000 paragraphs, 20-pixel steps every second, third, or sixth frame were searched once or
       twice, where one quiet frame had searched after each of their 60, 40, and 20 steps. Steps
@@ -1304,39 +1310,38 @@ the web in `resources.e2e.ts`.
       eighth frame, 15 searches for 15 steps, at a median of 28 ms on 1.15.1 and 56 ms on 1.5.3
       while a second container ran beside them.
     - A page that was still scrolling when the tab hid, or that stopped less than 100 ms before,
-      goes back as far down as it was. `move.e2e.ts` hides the tab two frames after a scroll, at
-      the same width, and checks that the page goes back to the pixel and not to the element
-      measured before; `move.test.ts` tests it too. **Unreleased (#189):** a source's line is
-      measured at each scroll that it reports, as finding it reads the tops of the few lines of a
-      binary search, so a source keeps its line also where it hid or moved right after a scroll;
-      `split.test.ts` tests that.
-    - A change of the page's layout while it shows, without a scroll, makes the element measured
-      out of date until it is measured again, once 100 ms pass: the page's own window's
-      `ResizeObserver` reports the sizes of its root and its body. Until then, the page goes back
-      as far down as it was. `move.e2e.ts` turns Obsidian's Readable line length off, and narrows a
-      page with `overflow-anchor: none`, while the tab shows, and turns Readable line length off
-      two frames before the tab hides, before the view has measured the page again. A change that
-      moves the page's text but changes neither size, or a page whose root or body changes size in
-      every frame, is not tested; the second is never measured, and goes back in pixels.
+      goes back as far down as it was. `move.e2e.ts` hides the tab two frames after a scroll, at the
+      same width, and checks that the page goes back to the pixel and not to the element measured
+      before; `move.test.ts` tests it too. A source's line is measured at each scroll that it
+      reports, as finding it reads the tops of the few lines of a binary search, so a source keeps
+      its line also where it hid or moved right after a scroll; `split.test.ts` tests that (#189).
+    - A change of the page's layout while it shows, without a scroll, makes the element measured out
+      of date until it is measured again, once 100 ms pass: the page's own window's `ResizeObserver`
+      reports the sizes of its root and its body. Until then, the page goes back as far down as it
+      was. `move.e2e.ts` turns Obsidian's Readable line length off, and narrows a page with
+      `overflow-anchor: none`, while the tab shows, and turns Readable line length off two frames
+      before the tab hides, before the view has measured the page again. A change that moves the
+      page's text but changes neither size, or a page whose root or body changes size in every
+      frame, is not tested; the second is never measured, and goes back in pixels.
     - Showing the tab again lays its page out anew, which the page's window reports right after
       `back`, in the same animation frame: that report is passed over, and where `back` showed the
       element, it is up to date where `back` put the page. So a tab shown for less than 100 ms, as
       one passed over while stepping through a tab group's tabs, keeps the element for its next
-      show. **Unreleased (#201):** the settling of such a show goes on while the tab is hidden, and
-      can end in the frame that shows the tab again, before `back`, with the page laid out at its
-      start: a page that is elsewhere than it was last reported is not measured. `move.e2e.ts`
-      narrows the view while the tab is hidden again, and has the settling end while it is hidden
-      and in the frame that shows it. The 100 ms and that frame depend on how fast Obsidian renders,
-      so the test gives the page's animation frames, whose times the view settles by, one time until
-      then. Only `move.test.ts` tests a brief show at another width.
+      show. The settling of such a show goes on while the tab is hidden, and can end in the frame
+      that shows the tab again, before `back`, with the page laid out at its start (#201): a page
+      that is elsewhere than it was last reported is not measured. `move.e2e.ts` narrows the view
+      while the tab is hidden again, and has the settling end while it is hidden and in the frame
+      that shows it. The 100 ms and that frame depend on how fast Obsidian renders, so the test
+      gives the page's animation frames, whose times the view settles by, one time until then. Only
+      `move.test.ts` tests a brief show at another width.
     - `move.e2e.ts` narrows the tab's view with a style while the tab is hidden, as a narrower pane
       would; a sidebar opened meanwhile is not tested. It checks the page's sideways place with a
       page wider than its view.
   - Only `split.test.ts` tests that a scroll of the source that the reader makes as the tab shows
     again, before the frame's observer reports, leads.
   - `move.e2e.ts` hides the tab by opening a new tab in its tab group through Obsidian's API. It
-    shows the tab again as the reader's click on its header does: it calls the header's `click()`
-    in a task of its own, which runs Obsidian's handler of the click. Then a wrapped source reports
+    shows the tab again as the reader's click on its header does: it calls the header's `click()` in
+    a task of its own, which runs Obsidian's handler of the click. Then a wrapped source reports
     where Chromium laid it out before the frame's observer reports. One wrapped-lines test also
     shows the tab through the API inside an animation frame's callback, where the observer reports
     first.
@@ -1345,95 +1350,94 @@ the web in `resources.e2e.ts`.
     viewer's tab. Over 200 passed in Docker, also beside ten busy host processes and in full runs.
     The cause was not found. One lead: after a failed WebDriver drag on Obsidian 1.5.3, every later
     WebDriver click on a tab header in that session did nothing, as did a click on the **Split**
-    button, while the header's own `click()` still worked. No test drags, so that is not shown to
-    be the cause.
-  - **Unreleased (#186):** A frame that drops its document while its tab is hidden gives the next
-    document the element that was at its page's top while it showed, as for #182. Where the next
-    document has its text while its frame has no size, it shows that element once the frame has
-    a size, and hands it on if the frame drops it before then.
+    button, while the header's own `click()` still worked. No test drags, so that is not shown to be
+    the cause.
+  - A frame that drops its document while its tab is hidden gives the next document the element that
+    was at its page's top while it showed, as for #182 (#186). Where the next document has its text
+    while its frame has no size, it shows that element once the frame has a size, and hands it on if
+    the frame drops it before then.
     - `move.e2e.ts` moves a hidden tab to a new window with its tab header's menu, which it opens
       with a `contextmenu` event and whose item it clicks with `click()`, and with
-      `moveLeafToPopout` for the reader's later scroll of the source; and to another tab group
-      with the calls of a drop. Dragging a hidden tab's header is not tested.
+      `moveLeafToPopout` for the reader's later scroll of the source; and to another tab group with
+      the calls of a drop. Dragging a hidden tab's header is not tested.
     - The frame of a tab hidden behind the tab in front of it drops its document when Obsidian lays
       the tab group out anew, as for **Split down** in that tab, and the next document has its text
-      with the frame 0 pixels high. `move.e2e.ts` runs `workspace:split-horizontal` there, and
-      also closes the new pane again before showing the tab, which drops the document once more on
-      both versions; it checks that the frame loaded a new document each time.
+      with the frame 0 pixels high. `move.e2e.ts` runs `workspace:split-horizontal` there, and also
+      closes the new pane again before showing the tab, which drops the document once more on both
+      versions; it checks that the frame loaded a new document each time.
     - Where the page was still scrolling when the tab hid, or stopped less than 100 ms before, the
       next document gets the element measured where its scrolling last settled, as only
       `move.test.ts` tests: the pixels it was last reported at belong to the old layout. After Split
       down, the split view's source goes back to where it was scrolled, and its sides are apart
-      until the next scroll; the in-depth review of #190 measured that, with the tab hidden 22 to
-      35 ms after a scroll of the page to another paragraph, and no test covers it.
+      until the next scroll; the in-depth review of #190 measured that, with the tab hidden 22 to 35
+      ms after a scroll of the page to another paragraph, and no test covers it.
   - That Chromium keeps the places of the frame's own scrolling elements, and of the **Source**
     view, `move.e2e.ts` tests.
-  - **Unreleased (#189):** The **Source** view's source goes back to its line when the
-    ResizeObserver of its own window reports that it has a size again, before that window paints,
-    as for the frame. Chromium lays it out again as far down as it was, and reports no scroll for
-    that, nor for its scroll to its start while hidden. In a new window, Obsidian 1.5.3 first lays
-    the view out with no width, where each of the source's lines is as high as its characters are
-    many, so a source counts as shown, and its line as known, only once it has a width. After a
-    move to another window, the view observes the source in that window at Obsidian's next layout
-    change or resize, which also tells a showing that the first window's observer missed; on both
-    versions, the main window's observer still reported the moved source's sizes. There, the source
-    also goes back to its line at each size change of its lines within 2 seconds, as Obsidian 1.5.3
-    lays a new window out before its styles arrive (#165), or to the line where the reader scrolled
-    it since; later changes of its layout leave it where it is. The in-depth review of #202
-    measured that limit: with the new window's app.css held back 2.6 s past that, the source showed
-    line 39 in place of line 37 on 1.5.3 once the styles came, and on 1.15.1 nothing moved.
-    `move.e2e.ts` holds the new window's app.css back until the view has put the source at its line
-    without it, as for the split view. It also hides the tab two frames after a scroll of the
-    source, within the 100 ms in which a page's scrolling settles.
-  - **Unreleased (#218):** The **Source** view's source goes back to its line at each scroll report
-    in a window that it moved to, until a report that finds it at its line, the reader's input in
-    it, or the find bar's scroll. Obsidian's put-back is otherwise told by where the source is, at
-    its end or as far down as it was, which a window that lays it out anew before Chromium reports
-    it hides. A source that follows a page has no such rule, as the view scrolls it itself in the
-    new window. The reader's scroll there without input that the source sees, such as a command's,
-    is undone once. Only `split.test.ts` and `source.test.ts` test the rule. A host test of a new
-    window, of a source that the same code kept, failed for the want of it in CI now and then, on
-    Obsidian 1.15.1, with line 39 in place of 37.
-  - **Unreleased (#189):** A split view whose page could not be prepared has no page that tells of a
-    hide or a move, and no watch of its own: its source goes back as far down as it was when its tab
-    shows again.
-  - **Unreleased (#189):** A resize of the pane while the **Source** view shows is left to
-    Chromium's scroll anchoring, which keeps the source near its line but not at it. The in-depth
-    review of #202 narrowed it from 1196 to 454 px wide while it showed: the source went to 75 px
-    above line 37, with the last rows of line 36 at its top. The view adds nothing to that.
-  - **Unreleased (#189):** After a move, Obsidian puts a source back as far down as it was, which
-    Chromium reports as a scroll to where the source was last reported, or to its end where its
-    lines now take less room: 1.15.1 in every move measured, and 1.5.3 in some, as in a move after
-    the tab had been hidden once. The view takes such a scroll of an element of the view for a lost
-    place, and shows the source's line there; the reader's scrolling never reports where its last
-    report left it. A frame's page, which Obsidian never puts back, takes no such scroll for one.
-    Obsidian 1.5.3 shows a source moved without that from its start, and the view puts it back at
-    its line at the layout change. `move.e2e.ts` moves the **Source** view into a narrower and a
-    wider tab group, made beside the first with a `max-width` on one of them, and to a new window,
-    with and without hiding it first. No committed test drags a tab header; the in-depth review of
-    #202 dragged one onto a narrower tab group on 1.15.1, for the **Source** view and the split
-    view, and both kept their line.
-  - **Unreleased (#195):** The view records which side of the split view led last when the frame
-    drops its page, and has that side lead the next document; a document that the frame drops
-    before the view has shown it hands on the side that led before it. From the frame's `pagehide`
-    until the next document shows, the source's place is held, apart from a scroll that it reports
-    in the frame of the reader's input in it. The source then goes back to its line, or, where the
-    watch of the reader says that they scrolled it, stays where they did, also where Chromium
-    reported that scroll a frame after their input, as with smooth scrolling. Where the source
-    leads, the page follows it, and the page's own scrolling leads nothing until the page has
-    loaded or the reader acts, as Chromium's scroll anchoring scrolls the page while its images
-    load; the source then leads again. A page whose images never arrive follows the source until
-    the reader acts. Where the page led last, it is placed and leads, as before. `move.e2e.ts`
-    tests the long head of #195 in another tab group, in a new window whose app.css is held back
-    until the view has put the source at its line, and after a hidden tab's move by its menu; a
-    head whose rules wrap in a narrower tab group; and a page that a script scrolls before its
-    held image arrives. Only `split.test.ts` tests a document dropped before it was shown.
+  - The **Source** view's source goes back to its line when the ResizeObserver of its own window
+    reports that it has a size again, before that window paints, as for the frame (#189). Chromium
+    lays it out again as far down as it was, and reports no scroll for that, nor for its scroll to
+    its start while hidden. In a new window, Obsidian 1.5.3 first lays the view out with no width,
+    where each of the source's lines is as high as its characters are many, so a source counts as
+    shown, and its line as known, only once it has a width. After a move to another window, the view
+    observes the source in that window at Obsidian's next layout change or resize, which also tells
+    a showing that the first window's observer missed; on both versions, the main window's observer
+    still reported the moved source's sizes. There, the source also goes back to its line at each
+    size change of its lines within 2 seconds, as Obsidian 1.5.3 lays a new window out before its
+    styles arrive (#165), or to the line where the reader scrolled it since; later changes of its
+    layout leave it where it is. The in-depth review of #202 measured that limit: with the new
+    window's app.css held back 2.6 s past that, the source showed line 39 in place of line 37 on
+    1.5.3 once the styles came, and on 1.15.1 nothing moved. `move.e2e.ts` holds the new window's
+    app.css back until the view has put the source at its line without it, as for the split view. It
+    also hides the tab two frames after a scroll of the source, within the 100 ms in which a page's
+    scrolling settles.
+  - The **Source** view's source goes back to its line at each scroll report in a window that it
+    moved to, until a report that finds it at its line, the reader's input in it, or the find bar's
+    scroll (#218). Obsidian's put-back is otherwise told by where the source is, at its end or as
+    far down as it was, which a window that lays it out anew before Chromium reports it hides. A
+    source that follows a page has no such rule, as the view scrolls it itself in the new window.
+    The reader's scroll there without input that the source sees, such as a command's, is undone
+    once. Only `split.test.ts` and `source.test.ts` test the rule. A host test of a new window, of a
+    source that the same code kept, failed for the want of it in CI now and then, on Obsidian
+    1.15.1, with line 39 in place of 37.
+  - A split view whose page could not be prepared has no page that tells of a hide or a move, and no
+    watch of its own (#189): its source goes back as far down as it was when its tab shows again.
+  - A resize of the pane while the **Source** view shows is left to Chromium's scroll anchoring,
+    which keeps the source near its line but not at it (#189). The in-depth review of #202 narrowed
+    it from 1196 to 454 px wide while it showed: the source went to 75 px above line 37, with the
+    last rows of line 36 at its top. The view adds nothing to that.
+  - After a move, Obsidian puts a source back as far down as it was, which Chromium reports as a
+    scroll to where the source was last reported, or to its end where its lines now take less room
+    (#189): 1.15.1 in every move measured, and 1.5.3 in some, as in a move after the tab had been
+    hidden once. The view takes such a scroll of an element of the view for a lost place, and shows
+    the source's line there; the reader's scrolling never reports where its last report left it. A
+    frame's page, which Obsidian never puts back, takes no such scroll for one. Obsidian 1.5.3 shows
+    a source moved without that from its start, and the view puts it back at its line at the layout
+    change. `move.e2e.ts` moves the **Source** view into a narrower and a wider tab group, made
+    beside the first with a `max-width` on one of them, and to a new window, with and without hiding
+    it first. No committed test drags a tab header; the in-depth review of #202 dragged one onto a
+    narrower tab group on 1.15.1, for the **Source** view and the split view, and both kept their
+    line.
+  - The view records which side of the split view led last when the frame drops its page, and has
+    that side lead the next document; a document that the frame drops before the view has shown it
+    hands on the side that led before it (#195). From the frame's `pagehide` until the next document
+    shows, the source's place is held, apart from a scroll that it reports in the frame of the
+    reader's input in it. The source then goes back to its line, or, where the watch of the reader
+    says that they scrolled it, stays where they did, also where Chromium reported that scroll a
+    frame after their input, as with smooth scrolling. Where the source leads, the page follows it,
+    and the page's own scrolling leads nothing until the page has loaded or the reader acts, as
+    Chromium's scroll anchoring scrolls the page while its images load; the source then leads again.
+    A page whose images never arrive follows the source until the reader acts. Where the page led
+    last, it is placed and leads, as before. `move.e2e.ts` tests the long head of #195 in another
+    tab group, in a new window whose app.css is held back until the view has put the source at its
+    line, and after a hidden tab's move by its menu; a head whose rules wrap in a narrower tab
+    group; and a page that a script scrolls before its held image arrives. Only `split.test.ts`
+    tests a document dropped before it was shown.
 - A link inside what SVG `<use>` copies does nothing when clicked. The copy is in the browser's own
   shadow tree, which hides from the view which link was clicked, and the view cancels the navigation
   that the click starts, as `links.e2e.ts` checks. Pages mostly use `<use>` for icons, inside a link
   around the `<svg>`, which is followed as usual.
-- Find counts a closed select's chosen option text, but Chromium paints no Custom Highlight on
-  that native label. Selects with `multiple`, list boxes (`size` above one), and option `label`
+- Find counts a closed select's chosen option text, but Chromium paints no Custom Highlight on that
+  native label. Selects with `multiple`, list boxes (`size` above one), and option `label`
   attributes are not searched. Shadow matches stay within one tree; SVG `<use>` copies live in
   inaccessible browser shadow trees and are not searched (#122, #124).
 - The 15 s limit for a corpus page is a ceiling against a page that hangs, not a measure of speed.
