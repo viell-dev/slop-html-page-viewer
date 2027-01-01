@@ -216,15 +216,15 @@ function onReaderInput(target: EventTarget, listener: () => void, signal?: Abort
  * or leave it too short to reach its place, so it is shown there again when it
  * loads, unless the reader has acted first, in the page or on one of
  * `others`, such as the split view's source, or had already acted, as `acted`
- * says. The page's images, media, and fonts can come from any web address,
- * and `load` waits until each has arrived or failed, which for a host that
- * does not answer can take minutes: showing the page again then would undo
- * the reader's scrolling. Scroll events cannot tell the reader's scrolling
- * apart, since Chromium's scroll anchoring also scrolls the page when content
- * above its top loads, so the reader's input counts instead. Nothing waits
- * after `signal`, which says that the frame no longer shows the document.
- * `show` gets a signal that aborts once nothing shows the page again: at its
- * load, before `show` runs then, at the reader's input, or at `signal`.
+ * says. `load` waits until each of the page's images, media, and fonts has
+ * arrived or failed, which can take a while for large ones, or from a slow
+ * disk: showing the page again then would undo the reader's scrolling. Scroll
+ * events cannot tell the reader's scrolling apart, since Chromium's scroll
+ * anchoring also scrolls the page when content above its top loads, so the
+ * reader's input counts instead. Nothing waits after `signal`, which says that
+ * the frame no longer shows the document. `show` gets a signal that aborts
+ * once nothing shows the page again: at its load, before `show` runs then, at
+ * the reader's input, or at `signal`.
  */
 function showUntilLoaded(
   doc: Document,
@@ -280,12 +280,21 @@ export function showPlace(
 export interface ReaderActivity {
   /** Whether they pressed a key or a pointer button, touched the screen, or turned the wheel. */
   readonly acted: boolean;
-  /** Whether the element watched for scrolling reported a scroll after that. */
+  /**
+   * Whether the element watched for scrolling reported a scroll after that, or
+   * the view scrolled it for them, as `scrolledForReader` says.
+   */
   readonly scrolled: boolean;
 }
 
 /** A watch of the reader, from `watchReader`. */
 export interface ReaderWatch {
+  /**
+   * Counts a scroll that the view made for the reader as theirs, as the find
+   * bar's to a match, which can come without their input: a search that is
+   * still in the bar runs again when another file opens (#257).
+   */
+  scrolledForReader(): void;
   /** Ends the watch, and says what the reader did. */
   stop(): ReaderActivity;
 }
@@ -321,6 +330,9 @@ export function watchReader(view: HTMLElement, scrolling: HTMLElement | null): R
     { passive: true, signal: watching.signal },
   );
   return {
+    scrolledForReader: () => {
+      activity.scrolled = true;
+    },
     stop: () => {
       watching.abort();
       return { ...activity };

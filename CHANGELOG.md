@@ -121,7 +121,9 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
   links, instead of only once it is prepared, such a page opens sooner, and the viewer stops
   preparing a page once its tab closes or shows something else (#158).
 - In the split view, a page shows where the reader scrolled its source before it first showed, as
-  while the viewer prepares it, instead of from its top (#215).
+  while the viewer prepares it, instead of from its top (#215). With a search in the find bar, it
+  shows from the match that the source shows, and the source no longer goes back to the match from
+  where the reader has scrolled it meanwhile (#257).
 - The empty line that starts a `<pre>` or a `<textarea>` shows (#148).
 - A `style` attribute that ends inside a `url(`, or inside a string in `image-set()`, as in
   `style='background-image: url("icon.png'`, which browsers close and load, shows its image from the
