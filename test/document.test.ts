@@ -1391,21 +1391,18 @@ describe("what rewriting a stylesheet adds to the text limit (#177)", () => {
       exists: (path) => path === found || path === "Saved/e.css",
       locate: (linktext) => (linktext === "c" ? found : null),
     });
-    // What the <style>'s import counts, as the copy writes one that stays an import.
-    const importing = `@import url("${VAULT}Saved/e.css");`.length - '@import "e.css";'.length;
     const quoted = 2 * ("&quot;".length - 1);
-    for (const [what, page, css, each, taken] of [
-      ["<style>", (css: string) => `<style>${css}</style>`, "a{b:url(c)}", 0, 0],
+    for (const [what, page, css, each] of [
+      ["<style>", (css: string) => `<style>${css}</style>`, "a{b:url(c)}", 0],
       [
         "<style> with an import",
         (css: string) => `<style>@import "e.css";${css}</style>`,
         "a{b:url(c)}",
         0,
-        importing,
       ],
-      ["style", (css: string) => `<p style="${css}">x</p>`, "b:url(c);", quoted, 0],
+      ["style", (css: string) => `<p style="${css}">x</p>`, "b:url(c);", quoted],
     ] as const) {
-      const most = Math.floor((LIMIT - taken) / (located.length - "url(c)".length + each));
+      const most = Math.floor(LIMIT / (located.length - "url(c)".length + each));
       const copy = await prepare(page(css.repeat(most + 1)), ctx());
       const text = copy.replaceAll("&quot;", '"');
       assert.equal(text.split(located).length - 1, most, what);

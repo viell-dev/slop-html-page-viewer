@@ -26,11 +26,9 @@ body:
     attributes:
       label: View
       options:
-        - Rendered, scripts off
-        - Rendered, scripts on
+        - Rendered
         - Source
-        - Split, scripts off
-        - Split, scripts on
+        - Split
     validations:
       required: true
   - type: textarea

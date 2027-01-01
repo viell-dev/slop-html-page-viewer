@@ -20,7 +20,7 @@ first, then open one with the bug form's details:
 
 - the commit you built, the Obsidian version, and the operating system;
 - a minimal HTML file that shows the problem, synthetic or public, with any files it refers to;
-- the view (rendered, source, or split) and whether scripts were on;
+- the view: rendered, source, or split;
 - what happened, and what you expected.
 
 Remove private content from every example. Agents should open an issue only when their operator has
@@ -263,9 +263,9 @@ made under the MIT license. Keep discussion respectful and about reproducible be
 
 - Describe the problem, the resulting behavior, and the decisions made and why, for a reader who
   will not read the diff. Link the issue, and say whether the change is upstream-bound.
-- Keep upstream's security rules: the plugin stays read-only, scripts stay off by default, and it
-  adds no network or clipboard access. Scripts and same-origin access are never granted to a page
-  together. Document any change to the sandbox in the README and [SECURITY.md](SECURITY.md).
+- Keep the security rules: the plugin stays read-only, pages never run scripts or load anything from
+  the web, and the plugin adds no network or clipboard access. Document any change to the sandbox in
+  the README and [SECURITY.md](SECURITY.md).
 - State how you verified the change, on which platforms, what you checked in Obsidian, and what
   remains unverified.
 - Update every document, fixture, and test that describes what you changed, in the same pull
