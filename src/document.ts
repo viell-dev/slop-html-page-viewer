@@ -56,14 +56,24 @@ export interface PageContext {
 
 /**
  * Whether this window's Chromium applies the support conditions of an
- * import, `supports()`. Chromium 150 (Obsidian 1.15.1) does; Chromium 114
- * (Obsidian 1.5.3) reads `supports()` as part of the media query list, which
- * then never matches, so that the import never applies, whatever the
- * conditions (#151).
+ * import, `supports()`. Chromium 150 (Obsidian 1.15.1) does, and Chromium 114
+ * (Obsidian 1.5.3) does not (`hostConditions`).
  */
 function hostImportSupports(): boolean {
   const rule = (window as { CSSImportRule?: { prototype: object } }).CSSImportRule;
   return rule !== undefined && "supportsText" in rule.prototype;
+}
+
+/**
+ * An import's conditions as the host's Chromium reads them. One that does not
+ * apply support conditions reads `supports()` as the start of the media query
+ * list: a media query that never matches, whatever the conditions, so that
+ * the import applies only where another query of the list does (#151).
+ */
+function hostConditions(conditions: ImportConditions, context: PageContext): ImportConditions {
+  const { layer, supports, media } = conditions;
+  if (supports === null || (context.importSupports ?? hostImportSupports())) return conditions;
+  return { layer, supports: null, media: `supports(${supports}) ${media ?? ""}`.trimEnd() };
 }
 
 /** The deepest chain of stylesheet imports that is followed. */
@@ -169,9 +179,8 @@ function blockText(text: string, conditions: ImportConditions): string {
  * in: one from the web; of a vault file that is missing, cannot be read, is
  * not a `.css` file, imports itself, or lies past the depth or page limits;
  * of one with a `}` outside any block, which would end a block form early;
- * and one with a scope, or with support conditions where the host never
- * applies them (#151). No such stylesheet loads in the copy (`pagePolicy`),
- * but an import declares its named layer where it is, under its other
+ * and one with a scope (#151). No such stylesheet loads in the copy
+ * (`pagePolicy`), but an import declares its named layer where it is, under its other
  * conditions, whether its stylesheet loads or not (#151, #152). An `@layer`
  * statement does that after other rules too, where an import does not count.
  * An import without a named layer, or with conditions that have no block form
@@ -261,7 +270,7 @@ class StylesheetBudget {
 
   /**
    * The text of a stylesheet at this path and URL to prepare in place of a
-   * link or an import of it, or null to leave the link or import as it is:
+   * link or an import of it, or null when the copy does not take it in:
    * when the page has followed as many links and imports as it may, or the
    * stylesheet's text, rewritten, did not fit before (`refuse`), or the file
    * cannot be read, or its text alone does not fit in `rewriteRoom`, which
@@ -300,8 +309,8 @@ class StylesheetBudget {
 
   /**
    * A stylesheet that the page links, or imports from one of its own `<style>`
-   * elements, by its URL: what `prepare` makes of it with `take`, or null to
-   * leave the link or import as it is. Such a stylesheet is always prepared
+   * elements, by its URL: what `prepare` makes of it with `take`, or null when
+   * the copy does not take it in. Such a stylesheet is always prepared
    * the same way (`fileSheet`), against its own URL, closed at its end, and
    * with its own file as its only ancestor for the depth and cycle checks, so
    * the result depends only on the URL, unless the limits kept something out
@@ -1118,8 +1127,9 @@ export async function inlineStylesheet(
 
 /**
  * A vault stylesheet that a link or an import names, prepared for the copy and
- * closed at its end (`closedSheet`), or null to leave the link or import as it
- * is. Its markers become spaces, so that it reads the same in a block of an
+ * closed at its end (`closedSheet`), or null when the copy does not take it in:
+ * a link then stays, and an import leaves only what declares its layer
+ * (`layerDeclaration`). Its markers become spaces, so that it reads the same in a block of an
  * import's conditions (#152). `seen` holds the stylesheets that import it, and
  * is empty for the page's own links and the imports of its own `<style>`
  * elements.
@@ -1164,6 +1174,8 @@ function unconditional({ layer, supports, media }: ImportConditions): boolean {
 /** An import rule of a stylesheet, and the stylesheet that it names. */
 interface ImportEntry {
   readonly match: CssImport;
+  /** Its conditions as the host reads them (`hostConditions`), or null for ones with no block form. */
+  readonly conditions: ImportConditions | null;
   /** Its stylesheet's URL and vault path, or null for one outside the vault. */
   readonly file: { readonly url: string; readonly path: string } | null;
   /** What the copy has in its place without its stylesheet (`layerDeclaration`). */
@@ -1179,10 +1191,12 @@ function importEntry(match: CssImport, sheetUrl: string, context: PageContext): 
   const url =
     absolute === null ? null : (locatedUrl(match.reference, absolute, context) ?? absolute);
   const path = url === null ? null : vaultPath(url, context.vaultUrl);
+  const conditions = match.conditions && hostConditions(match.conditions, context);
   return {
     match,
+    conditions,
     file: url === null || path === null ? null : { url, path },
-    declaration: layerDeclaration(match.conditions),
+    declaration: layerDeclaration(conditions),
   };
 }
 
@@ -1309,7 +1323,6 @@ async function inlineImports(
   turns: Turns,
   { seen, tokens, markers = [], own }: SheetText,
 ): Promise<PreparedSheet | null> {
-  const importSupports = context.importSupports ?? hostImportSupports();
   const rewritten = await turns.run(ownRewrites(css, sheetUrl, context, tokens, own, budget));
   if (rewritten === null) return null;
   let strayCloser = false;
@@ -1332,16 +1345,12 @@ async function inlineImports(
     cursor = to;
   };
 
-  for (const { match, file, declaration } of rewritten.imports) {
+  for (const { match, conditions, file, declaration } of rewritten.imports) {
     addOwn(match.start);
     cursor = match.end;
-    const { conditions } = match;
     let sheet: PreparedSheet | null = null;
-    // No Chromium that Obsidian has applies an import with a scope, and the
-    // host may never apply one with support conditions (#151).
-    const applies = conditions !== null && (conditions.supports === null || importSupports);
     if (
-      applies &&
+      conditions !== null &&
       file !== null &&
       isStylesheetFile(file.path) &&
       !seen.has(file.path) &&
@@ -1352,7 +1361,7 @@ async function inlineImports(
       // as a link of the same URL is.
       sheet = seen.size === 0 ? await budget.sheet(file.url, prepare) : await prepare();
     }
-    if (sheet !== null && applies) {
+    if (sheet !== null && conditions !== null) {
       if (unconditional(conditions)) {
         text += sheet.text;
         strayCloser ||= sheet.strayCloser;
@@ -1647,7 +1656,8 @@ function stylesheetLinks(root: ParentNode, preferred: StylesheetSet): HTMLLinkEl
  * `<style>` elements, as Obsidian's policy allows only inline styles. Only
  * the `<style>` and `<link>` elements that Chromium applies are prepared
  * (`styleElements`, `stylesheetLinks`), each closed at its end as CSS closes
- * it. Links and imports past the page's limits stay as they are. Then come
+ * it. Links past the page's limits stay as they are, and imports leave only
+ * what declares their layers (`layerDeclaration`). Then come
  * its `style` attributes (`prepareStyleAttributes`). Each element's
  * stylesheet resolves against its own base (`PageRoot.parsedBase`), and
  * `baseUrl` is the copy's `<base>`.

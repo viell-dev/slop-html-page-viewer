@@ -613,6 +613,11 @@ describe("A page's local files in Obsidian", function () {
       `<style>@import "Import rules/late.css" layer(late) print; @layer early { #conditional { color: ${red} } } @layer late { #conditional { color: ${green} } }</style>`,
       `<style>@import "Import rules/supported.css" supports(display: grid);</style>`,
       `<style>@import "Import rules/unsupported.css" supports(display: nonsense);</style>`,
+      // Chromium 114 reads support conditions as a media query that never
+      // matches, in a list whose other queries still can, so that there, the
+      // first import declares no layer, and the second applies.
+      `<style>@import "Import rules/missing.css" layer(sl) supports(display: grid) screen; @layer sm { #supportslayer { color: ${green} } } @layer sl { #supportslayer { color: ${red} } }</style>`,
+      `<style>@import "Import rules/supports list.css" supports(display: nonsense) print, screen;</style>`,
       `<style>@import "Import rules/scoped.css" scope(.scope);</style>`,
       // An empty stylesheet still declares its layer where its import is, and
       // a layer name with a comment beside its dot is still one.
@@ -645,7 +650,8 @@ describe("A page's local files in Obsidian", function () {
       [
         ...["string", "comment", "url", "block", "ghost", "placed", "bom", "layered"],
         ...["linktail", "styletail", "urltail", "ordered", "declared", "conditional"],
-        ...["supported", "unsupported", "local", "webfonts", "markers", "empty"],
+        ...["supported", "unsupported", "supportslayer", "supportslist"],
+        ...["local", "webfonts", "markers", "empty"],
         ...["commentname", "svgown", "svgimported", "printonly", "supportsonly"],
         ...["after", "nested"],
       ]
@@ -671,6 +677,7 @@ describe("A page's local files in Obsidian", function () {
       "Import rules/late.css": `#conditional { color: ${red} }`,
       "Import rules/supported.css": `#supported { color: ${green} }`,
       "Import rules/unsupported.css": `#unsupported { color: ${green} }`,
+      "Import rules/supports list.css": `#supportslist { color: ${green} }`,
       "Import rules/scoped.css": `#scoped { color: ${green} }`,
       "Import rules/local.css": `#local { color: ${green} }`,
       "Import rules/after.css": `#after { color: ${green} }`,
@@ -751,6 +758,8 @@ describe("A page's local files in Obsidian", function () {
         conditional: root.conditional.color,
         supported: root.supported.color === plain ? "not applied" : root.supported.color,
         unsupported: root.unsupported.color === plain ? "not applied" : root.unsupported.color,
+        supportslayer: root.supportslayer.color,
+        supportslist: root.supportslist.color === plain ? "not applied" : root.supportslist.color,
         scoped: root.scoped.color === plain ? "not applied" : root.scoped.color,
         local: root.local.color,
         webfonts: root.webfonts.color,
@@ -767,7 +776,7 @@ describe("A page's local files in Obsidian", function () {
     }
 
     // Whether this host's Chromium applies an import's support conditions,
-    // which Chromium 114 never does (#151).
+    // which Chromium 114 does not (#151).
     let importSupports = false;
     // Whether it applies an SVG <style> whose type is not in lowercase, which
     // Chromium 114 does not (#147).
@@ -806,6 +815,8 @@ describe("A page's local files in Obsidian", function () {
         conditional: green,
         supported: importSupports ? green : "not applied",
         unsupported: "not applied",
+        supportslayer: importSupports ? green : red,
+        supportslist: importSupports ? "not applied" : green,
         // No version of Chromium in Obsidian applies an import with a scope.
         scoped: "not applied",
         local: green,

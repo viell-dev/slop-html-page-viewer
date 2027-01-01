@@ -286,10 +286,11 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   **Unreleased (#151):** imports into cascade layers apply, copied into `@layer` blocks, which take
   the places in the layer order that the imports give, and imports with support conditions apply in
   `@supports` blocks where Obsidian's Chromium applies such imports. Obsidian 1.5.3's Chromium 114
-  never applies them, and neither does the viewer there. Imports with a scope, such as
-  `@import "card.css" scope(.card);`, still do not apply, as in Obsidian's Chromium. Neither does a
-  stylesheet with a `}` outside any block, with any of these conditions. An import whose stylesheet
-  is empty, missing, or not copied still declares its layer where the import is, as in browsers
+  reads support conditions as a media query that never matches, and so does the viewer there.
+  Imports with a scope, such as `@import "card.css" scope(.card);`, still do not apply, as in
+  Obsidian's Chromium. Neither does a stylesheet with a `}` outside any block, with any of these
+  conditions. An import whose stylesheet is empty, missing, or not copied still declares its layer
+  where the import is, as in browsers
   ([#151](https://github.com/viell-dev/slop-html-page-viewer/issues/151)).
 
 - **Copying an import can change what CSS reads in the stylesheets**

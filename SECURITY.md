@@ -102,10 +102,9 @@ HTML files can run scripts and load resources, so the viewer limits what a rende
   never more ([#155](https://github.com/viell-dev/slop-html-page-viewer/issues/155)).
 
   **Unreleased (#151):** the viewer also reads and copies the stylesheets of imports into cascade
-  layers, and of imports with support conditions where Obsidian's Chromium applies those, which
-  0.6.0 leaves as imports without reading them. Their reads pass the same vault-path, `.css`,
-  depth, cycle, and page-limit checks as other imports'. Imports with a scope, which no Chromium
-  in Obsidian applies, still cause no reads
+  layers, and of imports with support conditions, which 0.6.0 leaves as imports without reading
+  them. Their reads pass the same vault-path, `.css`, depth, cycle, and page-limit checks as other
+  imports'. Imports with a scope, which no Chromium in Obsidian applies, still cause no reads
   ([#151](https://github.com/viell-dev/slop-html-page-viewer/issues/151)).
 
   **Unreleased (#152):** an import whose stylesheet the copy does not take in, from the web or from

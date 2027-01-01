@@ -366,17 +366,19 @@ a scope, for the layer names that Chromium 114 and 150 read as part of the media
 `layer(a .b)` and `layer()`, or for empty support conditions. `document.test.ts` checks that imports
 into layers become `@layer` blocks, and imports with support conditions `@supports` blocks, inside
 `@media` for their media conditions, with the conditions outside the layer, and that an imported
-stylesheet's own imports nest inside. Imports with support conditions are left out, reading nothing,
-where the window's `CSSImportRule` has no `supportsText`, and scoped imports everywhere; so is a
-stylesheet with a `}` outside any block, with each condition. `resources.e2e.ts` checks in Obsidian
-1.5.3 and the latest, against what Chromium shows of the same page served outside Obsidian: layered
-imports apply in their order; the imports of a missing file, of an empty one, and of ones that hold
-only an import with `print` or, on 1.5.3, with support conditions, still declare their layers where
-they are; a layer whose import's conditions do not hold comes where it is next declared; a layer
-name with a comment beside its dot applies; an import with support conditions applies on 1.15.1 and
-not on 1.5.3, as in each one's Chromium; one whose conditions do not hold does not apply; and
-neither does a scoped import. The import into a layer with a comment before `layer` now applies
-there, so the viewer shows each case of that page as Chromium does.
+stylesheet's own imports nest inside. Where the window's `CSSImportRule` has no `supportsText`,
+support conditions stay at the start of the media query list. Scoped imports are left out
+everywhere, reading nothing; so is a stylesheet with a `}` outside any block, with each condition.
+`resources.e2e.ts` checks in Obsidian 1.5.3 and the latest, against what Chromium shows of the same
+page served outside Obsidian: layered imports apply in their order; the imports of a missing file,
+of an empty one, and of ones that hold only an import with `print` or, on 1.5.3, with support
+conditions, still declare their layers where they are; a layer whose import's conditions do not hold
+comes where it is next declared; a layer name with a comment beside its dot applies; an import with
+support conditions applies on 1.15.1 and not on 1.5.3, as in each one's Chromium, and declares its
+layer only on 1.15.1; one whose conditions do not hold does not apply, except on 1.5.3 where another
+query of its media list matches; and neither does a scoped import. The import into a layer with a
+comment before `layer` now applies there, so the viewer shows each case of that page as Chromium
+does.
 
 **Unreleased (#152):** `css.test.ts` finds the `<!--` and `-->` between top-level rules, and none in
 a rule. `document.test.ts` checks that an import whose stylesheet does not load, from the web, of a
@@ -837,7 +839,8 @@ unit test is named:
 - Leaving out imports into layers: the viewer test, and the block form tests in `document.test.ts`.
 - Putting the layer outside the conditions: the viewer test, and `document.test.ts`.
 - Putting imports with support conditions in `@supports` blocks on every host: the viewer test on
-  1.5.3, and `document.test.ts`. Leaving them out on every host: `document.test.ts`.
+  1.5.3, and `document.test.ts`. Keeping the conditions in the media query list on every host: the
+  viewer test on 1.15.1, and `document.test.ts`.
 - Reading any text in `layer()` as a name, or one that starts with a number, taking in a scoped
   import, or putting empty support conditions in a block: `css.test.ts` and `document.test.ts`.
 

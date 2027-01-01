@@ -498,8 +498,7 @@ function layerName(css: string, tokens: readonly CssToken[], from: number, to: n
  * it starts with neither `layer` nor `scope`, which CSS Cascade 5 and 6 put
  * before it, and has no function at its top level, such as a second
  * `layer()` or `supports()`, `scope()`, or part of a media query that the
- * plugin does not read, which keeps the import as an import for the browser
- * to decide. Strings and comments name none of them.
+ * plugin does not read. Strings and comments name none of them.
  */
 function isMediaList(tokens: readonly CssToken[], from: number, to: number): boolean {
   const blocks: string[] = [];

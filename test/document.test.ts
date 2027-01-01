@@ -1655,26 +1655,41 @@ describe("import conditions (#144, #151)", () => {
   });
 
   it("leaves out imports that Chromium does not read as these, reading nothing", async () => {
-    for (const [conditions, importSupports, declared = ""] of [
-      // Chromium 114 never applies an import with support conditions.
-      ["supports(display: grid)", false],
-      [
-        "layer(base) supports(display: grid) screen",
-        false,
-        "@media screen {\n@supports (display: grid) {\n@layer base;\n}\n}",
-      ],
+    for (const conditions of [
       // No version of Chromium that Obsidian has applies a scoped import.
-      ["scope(.card)", true],
-      ["scope", true],
-      ["layer()", true],
-      ["layer(1a)", true],
-      ["layer(a .b)", true],
-      ["supports()", true],
-    ] as const) {
-      const ctx = { ...context({ "real.css": "REAL{}" }), importSupports };
-      assert.equal(await inline(`@import "real.css" ${conditions};`, ctx), declared, conditions);
+      "scope(.card)",
+      "scope",
+      "layer()",
+      "layer(1a)",
+      "layer(a .b)",
+      "supports()",
+    ]) {
+      const ctx = { ...context({ "real.css": "REAL{}" }), importSupports: true };
+      assert.equal(await inline(`@import "real.css" ${conditions};`, ctx), "", conditions);
       assert.deepEqual(ctx.reads, [], conditions);
     }
+  });
+
+  it("keeps support conditions in the media query list where the host reads them there", async () => {
+    // As Chromium 114 does, where they are a query that never matches.
+    for (const [conditions, before, after] of [
+      ["supports(display: grid)", "@media supports(display: grid) {\n", "\n}"],
+      [
+        "layer(base) supports( display: grid ) print, screen",
+        "@media supports( display: grid ) print, screen {\n@layer base {\n",
+        "\n}\n}",
+      ],
+    ]) {
+      const ctx = { ...context({ "real.css": "REAL{}" }), importSupports: false };
+      const css = await inline(`@import "real.css" ${conditions};`, ctx);
+      assert.equal(css, `${before}REAL{}${after}`, conditions);
+    }
+    // What declares the layer of one that does not load is in that list too.
+    const ctx = { ...context({}), importSupports: false };
+    assert.equal(
+      await inline('@import "ghost.css" layer(base) supports(display: grid) screen;', ctx),
+      "@media supports(display: grid) screen {\n@layer base;\n}",
+    );
   });
 
   it("finds whether the host applies support conditions by its CSSImportRule", async () => {
