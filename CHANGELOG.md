@@ -3,8 +3,8 @@
 The fork's releases, newest first. Each version's full notes, written for someone installing it,
 are in [`.github/release-notes/`](.github/release-notes/), and they are the text of its
 [GitHub release](https://github.com/viell-dev/slop-html-page-viewer/releases). Changes merged since
-the newest release are listed under **Unreleased**. Upstream's own releases follow at the
-[end](#upstream-releases).
+the newest full release are listed under **Unreleased**, also those that a prerelease of the next
+one has. Upstream's own releases follow at the [end](#upstream-releases).
 
 ## Unreleased
 
@@ -139,6 +139,11 @@ the newest release are listed under **Unreleased**. Upstream's own releases foll
 - The source view takes its syntax colors from Obsidian's theme, the ones that code blocks use,
   instead of fixed colors chosen for a dark background, which were hard to read in a light theme
   (#243).
+
+## [0.7.0-rc.1](.github/release-notes/0.7.0-rc.1.md) - 2027-01-01
+
+The release candidate of 0.7.0, with the changes listed above on that date, for a person to use
+before 0.7.0 is released (#255).
 
 ## [0.6.0](.github/release-notes/0.6.0.md) - 2026-11-18
 
