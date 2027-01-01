@@ -109,7 +109,7 @@ each result on versions that provide the search (Obsidian 1.13 and later).
 | In the split view, the page shows where the reader scrolled the source before the page first showed (#215)                                                                         | `split.test.ts`: the reader's scroll before the page first shows, and one that is not theirs                                                                              | `split.e2e.ts`: the reader's scroll while the page is prepared                                                                         |
 | In the split view, with a search in the find bar, the page shows from the match in its source, or where the reader scrolled it after the search (#257)                             | `split.test.ts`: the search that runs again as another file opens, and the reader's scroll after it                                                                       | `split.e2e.ts`: another page opened with a search in the find bar, and the reader's scroll while it is prepared                        |
 | Toolbar buttons and the find bar are labelled, the toggles and view modes say their state, and the match count is announced                                                        | `find.test.ts`, `reading.test.ts`, `rendered.test.ts`                                                                                                                     |                                                                                                                                        |
-| Archived pages show as the previous build showed them                                                                                                                              |                                                                                                                                                                           | `corpus.e2e.ts` and `corpus/compare.mjs`: fails if the prototype showed an image that the plugin does not                              |
+| Archived pages show as the frozen prototype build showed them                                                                                                                      |                                                                                                                                                                           | `corpus.e2e.ts` and `corpus/compare.mjs`: fails if the prototype showed an image that the plugin does not                              |
 | A release holds exactly the verified build: its commit's CI passed, its files match their checksums, the zip, and each other, and a stopped run resumes without replacing anything | `release.test.ts`, against a stand-in for GitHub                                                                                                                          | The Release workflow's `verify-published` step, against the published release                                                          |
 | Installing the release's zip, turning the plugin off and on, updating it, and restarting Obsidian keep its settings, extensions, and view                                          | `release.test.ts`: the zip holds the plugin's folder; `extensions.test.ts`: the viewer gives up only its own extensions; `settings.test.ts`: missing and damaged settings | `lifecycle.e2e.ts`                                                                                                                     |
 | Large pages stay usable                                                                                                                                                            | `find.test.ts`: at most 10,000 matches; `split.test.ts`: alignment past its limit; `document.stress.ts`: 130,000 templates                                                | `corpus.e2e.ts`: every page, the 600 KB page with 500 images too, opens and passes its checks within 15 s                              |
@@ -312,9 +312,10 @@ of it is still copied after them. A page's own `<style>` keeps its URLs as writt
 URLs that would take 20 million characters made absolute take nothing. A `<style>` before a later
 `<base>`, whose URLs are made absolute, keeps its text as CSS closes it past the limit, with its
 references found by name changed. Two such `<style>` elements spend the discard limit, after which a
-later `<style>` keeps its imports and URLs as written. A `<style>` with or without imports and a
-`style` attribute, whose references found by name change, count nothing. `inlineStylesheet` past the
-limit keeps its closed text, with references found by name changed.
+later `<style>` keeps its imports and URLs as written. The text of a `<style>` with or without
+imports and of a `style` attribute counts nothing; what finding their references by name adds does
+(#184). `inlineStylesheet` past the limit keeps its closed text, with references found by name
+changed.
 
 `document.stress.ts` prepares #177's stylesheet of a million `a{b:url(c)}` through a link, an
 import, and an import in a linked stylesheet, in a vault at an ordinary path: what the copy adds
@@ -1262,16 +1263,19 @@ on the web in `resources.e2e.ts`.
   scrolled since, as scroll anchoring would, leads from where it is. So does a source that led
   before the move, from the line that its kept place put it back at, and one that Chromium has left
   at its end, short of where it led from, keeps its line; only `split.test.ts` tests the end (#195).
-  Styles that arrive later, and later changes of the layout, leave the sides as they are until the
-  next scroll. `move.e2e.ts` holds the new window's app.css back until the view has followed the
-  page, and then the reader's scroll of the source, in every run. On 1.15.1 the source's lines have
-  their height without app.css, so holding it back moves nothing, and the test cannot show a drift
-  there. In the test, the styles mostly arrive more than 250 ms after the view measured the sides,
-  when the view measures them again by itself at the next scroll, so only `split.test.ts` holds that
-  the view measures both sides again at once, and only it holds the guards on keeping the source's
-  line and the page's following of it. A source that the reader scrolled to its start or its end in
-  the fraction of a second before the styles arrive leaves it: to its first line's top, 10 pixels
-  down, or a line or so above its end. The other tests of a move allow a line between the sides.
+  Styles that arrive later, and later changes of the layout, also a second one within the 2 seconds,
+  as when the window is resized before its styles arrive, leave the sides as they are until the next
+  scroll, the source up to some lines off
+  ([#260](https://github.com/viell-dev/slop-html-page-viewer/issues/260)). `move.e2e.ts` holds the
+  new window's app.css back until the view has followed the page, and then the reader's scroll of
+  the source, in every run. On 1.15.1 the source's lines have their height without app.css, so
+  holding it back moves nothing, and the test cannot show a drift there. In the test, the styles
+  mostly arrive more than 250 ms after the view measured the sides, when the view measures them
+  again by itself at the next scroll, so only `split.test.ts` holds that the view measures both
+  sides again at once, and only it holds the guards on keeping the source's line and the page's
+  following of it. A source that the reader scrolled to its start or its end in the fraction of a
+  second before the styles arrive leaves it: to its first line's top, 10 pixels down, or a line or
+  so above its end. The other tests of a move allow a line between the sides.
 - `move.e2e.ts` checks the find bar's matches after a move by the highlights that the source's
   window holds and the boxes of their ranges, not by the pixels painted (#162). `find.e2e.ts` checks
   what Chromium paints in a page.

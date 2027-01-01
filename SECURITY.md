@@ -55,9 +55,14 @@ HTML files can run scripts and load resources, so the viewer limits what a rende
   ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)).
 
 - **Version 0.6.0 and earlier** could run a page's scripts, when the toolbar's button or a setting
-  turned them on, in a sandbox that then kept Obsidian and the vault out of their reach. In those
-  versions, a rendered page can also request the images, fonts, scripts, or media on the web that it
-  refers to, as any browser would, with scripts on or off. Changed in 0.7.0
+  turned them on. The sandbox then kept Obsidian and the vault's files out of their reach, apart
+  from the files that the viewer copied into the page, which the scripts could read: its `.css`
+  stylesheets and, with the setting **Local files with scripts on**, the images, media, text tracks,
+  fonts, and scripts that it names. In those versions, a rendered page can also request the images,
+  fonts, scripts, or media on the web that it refers to, as any browser would, with scripts on or
+  off. Read
+  [0.6.0's security model](https://github.com/viell-dev/slop-html-page-viewer/blob/0.6.0/SECURITY.md#security-model)
+  before going back to it. Changed in 0.7.0
   ([#252](https://github.com/viell-dev/slop-html-page-viewer/issues/252)).
 - **Links.** The view follows clicks on the page's links itself, including links inside shadow DOM,
   so the frame never leaves the copy: web links are handed to Obsidian to open outside it, vault
@@ -98,10 +103,12 @@ HTML files can run scripts and load resources, so the viewer limits what a rende
   adds at most 16 million characters to the copy
   ([#154](https://github.com/viell-dev/slop-html-page-viewer/issues/154)). That counts the
   stylesheets' text with what closing it, making its URLs absolute, and the conditions of imports
-  add. A stylesheet that would take the page past the limit is left out, and the stylesheets that it
-  imports are not read. A page's own `<style>` keeps its URLs as written, which resolve against the
-  page. The limits decide only how many of the stylesheets that the page's CSS names are read and
-  copied; each read still passes the vault-path, `.css`, depth, cycle, and page-limit checks
+  add. A stylesheet whose own text, so rewritten, would take the page past the limit is left out,
+  and the stylesheets that it imports are not read. One can also be left out after its imports were
+  read, where the conditions of its import, or what writing it as HTML adds, no longer fit. A page's
+  own `<style>` keeps its URLs as written, which resolve against the page. The limits decide only
+  how many of the stylesheets that the page's CSS names are read and copied; each read still passes
+  the vault-path, `.css`, depth, cycle, and page-limit checks
   ([#177](https://github.com/viell-dev/slop-html-page-viewer/issues/177)).
 
   Each of the page's stylesheets resolves against the base that Chromium applies where it stands: a
@@ -161,9 +168,10 @@ HTML files can run scripts and load resources, so the viewer limits what a rende
     `<style>` with that type in other case is still prepared, though it applies nothing
     ([#147](https://github.com/viell-dev/slop-html-page-viewer/issues/147)).
   - **By title:** in the page itself, the untitled ones apply and those titled with the name of the
-    preferred set, which the page's first title of a `<style>` or a stylesheet link, or a
-    `<meta http-equiv="Default-Style">` before it, gives, `alternate stylesheet` links of that title
-    among them; in shadow DOM and in templates, every one but alternate links
+    preferred set, `alternate stylesheet` links of that title among them. The first of these in the
+    page names the set: a `<meta http-equiv="Default-Style">` that is not empty, a titled `<style>`,
+    or a titled stylesheet link that is not an alternate one and whose `href` is a valid URL, also
+    of a missing file; in shadow DOM and in templates, every one but alternate links
     ([#169](https://github.com/viell-dev/slop-html-page-viewer/issues/169)).
   - **By `rel`:** a link is a stylesheet link only when ASCII whitespace separates `stylesheet` from
     the other words of its `rel`, as HTML splits it

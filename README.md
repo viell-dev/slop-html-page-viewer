@@ -94,19 +94,21 @@ file. Pages never run scripts and show nothing from the web; see [Limits](#limit
 
   It also reads only the titled stylesheets that Chromium applies. In the page itself, an untitled
   `<style>` or stylesheet link applies, and a titled one only with the title of the preferred set:
-  the first title of a `<style>` or a stylesheet link, also one whose file is missing, or the
-  content of a `<meta http-equiv="Default-Style">` before it. An `alternate stylesheet` link applies
-  only with that title. In shadow DOM, titles do not matter, and no alternate link applies. The
+  the first title of a `<style>` or a stylesheet link, or the content of a
+  `<meta http-equiv="Default-Style">` before it. A link names the set also when its file is missing,
+  but not with a blank or invalid `href`. An `alternate stylesheet` link never names it, and applies
+  only with its title. In shadow DOM, titles do not matter, and no alternate link applies. The
   others stay as the page has them, and nothing is read or copied for them
   ([#169](https://github.com/viell-dev/slop-html-page-viewer/issues/169)).
 
-  A link is a stylesheet link only when a space, tab, line feed, or form feed separates `stylesheet`
-  from the other words of its `rel`, as HTML splits it. With a no-break space or another space
-  between them, the words are one, browsers load nothing, and the viewer reads nothing for it. A URL
-  attribute keeps such a space at its start or end, and a `srcset` one inside a URL, as browsers
-  read them. Obsidian 1.5.3 splits `rel` only at spaces and line feeds, so there a link with a tab,
-  a form feed, or a carriage return written as `&#13;` in its `rel` applies in the viewer but not in
-  a browser ([#192](https://github.com/viell-dev/slop-html-page-viewer/issues/192)).
+  A link is a stylesheet link only when a space, tab, line feed, form feed, or carriage return
+  separates `stylesheet` from the other words of its `rel`, as HTML splits it. With a no-break space
+  or another space between them, the words are one, browsers load nothing, and the viewer reads
+  nothing for it. A URL attribute keeps such a space at its start or end, and a `srcset` one inside
+  a URL, as browsers read them. Obsidian 1.5.3 splits `rel` only at spaces and line feeds, so there
+  a link with a tab, a form feed, or a carriage return written as `&#13;` in its `rel` applies in
+  the viewer but not in a browser
+  ([#192](https://github.com/viell-dev/slop-html-page-viewer/issues/192)).
 
   Each of the page's stylesheets, its own and imported ones, ends where CSS ends it: an import
   without its `;` at the end of a `<style>` or a linked stylesheet counts, and an unquoted URL at
@@ -308,10 +310,11 @@ Planned changes are tracked as [issues](https://github.com/viell-dev/slop-html-p
   its images and fonts would not load. A repeat of its link or import is left out without being
   prepared again. What preparing such stylesheets wrote before it stopped counts toward a limit of
   its own, of 32 million characters for each page, and the viewer copies a stylesheet only within
-  what remains of both: once that limit is spent, it copies no further stylesheet, also one that
-  would fit. So what it rewrites of stylesheets that it then leaves out stays within that limit,
-  apart from the text that closes the last of them, which counts at once and can be as long as that
-  stylesheet ([#177](https://github.com/viell-dev/slop-html-page-viewer/issues/177)).
+  what remains of both: once that limit is spent, it prepares no further stylesheet, also one that
+  would fit, and only repeats those that it has copied whole. So what it rewrites of stylesheets
+  that it then leaves out stays within that limit, apart from the text that closes the last of them,
+  which counts at once and can be as long as that stylesheet
+  ([#177](https://github.com/viell-dev/slop-html-page-viewer/issues/177)).
 
   What the viewer adds to the page's own markup counts toward the same 16 million characters: the
   addresses of files that it finds by name, those that it makes absolute before a page's `<base>`,
@@ -450,7 +453,7 @@ has the details and how to report a vulnerability.
 The fork is written and maintained by AI agents, and no person reviews the code. Changes are
 accepted on their tests and on CI on Linux and Windows. These include tests in Obsidian itself, on
 the oldest and the newest supported version, of a synthetic vault of archived web pages; on the
-newest version, each page is also compared with how the previous build showed it.
+newest version, each page is also compared with how the frozen prototype build showed it.
 [TESTING.md](TESTING.md) lists which tests back each promise here, and what they do not cover.
 
 ## Contributing, security, and license
