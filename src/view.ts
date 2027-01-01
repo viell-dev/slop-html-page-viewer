@@ -43,7 +43,6 @@ import {
   lineAtTop,
   lineForPageTop,
   linePlacing,
-  onFirstResize,
   onResizes,
   pageTopForLine,
   remeasured,
@@ -106,9 +105,10 @@ interface FrameHistory extends PreviousDocument {
 }
 
 /**
- * How long after a split view shows its page in a new window the view waits
- * for the source's lines to be laid out again, when Obsidian's styles arrive
- * there (#165). In moves on Obsidian 1.5.3 in Docker, which #165 and #176
+ * How long after a source shows in a new window, or a split view its page, the
+ * view answers each change of how the source's lines are laid out there, as
+ * when Obsidian's styles arrive (#165), or the window is resized before or
+ * after that (#260). In moves on Obsidian 1.5.3 in Docker, which #165 and #176
  * record, the lines changed 111 to 277 ms after the view showed the page, and
  * up to 897 ms after it when a test held app.css back on a busy machine.
  */
@@ -904,8 +904,6 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
     );
     const scroll = (target: Element | Window, top: number): void =>
       scrollInstantly(target, root, { top });
-    /** Where the source last led from, and the line at its top there by the line tops of then (#165). */
-    let sourceLed: { readonly top: number; readonly line: number } | null = null;
     const follower = new ScrollFollower(
       {
         source: {
@@ -920,11 +918,7 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
         },
       },
       {
-        source: (top) => {
-          const line = lineAtTop(lineTops(), top);
-          sourceLed = { top, line };
-          return pageTopForLine(points(), line);
-        },
+        source: (top) => pageTopForLine(points(), lineAtTop(lineTops(), top)),
         page: (top) => {
           const line = lineForPageTop(points(), top);
           return line === null ? null : topOfLine(lineTops(), line);
@@ -980,39 +974,32 @@ export class HtmlPageViewerView extends TextFileView implements FindHost {
       },
       { once: true },
     );
-    // Obsidian 1.5.3 lays a new window's elements out before its app.css has
-    // arrived there, so the sides can be put in step for lines that then move
-    // (#165). The first size change of the source's lines measures both sides
-    // again, and the side that led last leads again. Only once, and only
-    // soon after the move: an ordinary resize leaves the sides as they are
-    // until the next scroll.
+    // A new window can lay the view out again after the sides were put in step
+    // there: Obsidian 1.5.3 lays its elements out before its app.css has
+    // arrived (#165), and the window manager can resize it (#260). Each size
+    // change of the source's lines soon after the move measures both sides
+    // again, and the side that led last leads again. Only soon after the
+    // move: an ordinary resize leaves the sides as they are until the next
+    // scroll.
     const content = source.querySelector("pre");
     if (newWindow && content)
-      onFirstResize(
+      onResizes(
         content,
         () => {
-          // A source that led last keeps the line that it led from, where
-          // the reader, the find bar, or its kept place put it, if it is
-          // still where it led from: the change moved its lines, and left it
-          // where it was in pixels, or at its end short of that, where its
-          // lines take less room now (#195). One that Chromium has scrolled
-          // elsewhere meanwhile, as scroll anchoring would, leads from where
-          // it is.
-          const top = source.scrollTop;
-          const kept =
-            follower.leading === "source" &&
-            sourceLed &&
-            (sourceLed.top === top ||
-              (top < sourceLed.top && top >= source.scrollHeight - source.clientHeight - 1))
-              ? sourceLed.line
-              : null;
+          // A hidden tab has no layout to measure, and `shown` puts the sides
+          // in step when it shows again. A source with no width, as Obsidian
+          // 1.5.3 can lay a new window out first, cannot tell its lines: its
+          // width is a change of its own.
+          if (source.clientHeight === 0 || source.clientWidth === 0) return;
           points.again();
           lineTops.again();
-          if (kept === null) {
+          if (follower.leading !== "source") {
             follower.again();
             return;
           }
-          scroll(source, Math.round(topOfLine(lineTops(), kept)));
+          // A source that led last keeps the line that it showed, where the
+          // reader, the find bar, or its kept place put it (#195).
+          this.sourceScrolling?.again();
           follower.placed("source");
         },
         signal,

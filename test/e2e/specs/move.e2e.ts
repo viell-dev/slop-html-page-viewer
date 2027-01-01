@@ -628,6 +628,18 @@ async function movedSplitSource(number: number): Promise<MovedSplitSource | null
   }, number);
 }
 
+/** The layout of the source that holdNewWindowStyles watches, at a size change of its lines. */
+interface SourceLayout {
+  /** When, in milliseconds since the window opened, and whether app.css applied by then. */
+  at: number;
+  styled: boolean;
+  /** The sizes of the source's lines and of the window. */
+  lines: string;
+  window: string;
+  /** How far the source is scrolled down. */
+  scrollTop: number;
+}
+
 /** What holdNewWindowStyles did. */
 interface HeldStyles {
   /** Whether it held back the new window's app.css, and let it apply again. */
@@ -642,12 +654,20 @@ interface HeldStyles {
   read: boolean;
   /** How far down the page was when app.css applied again, after the reader's scroll. */
   pageY: number | null;
+  /** When the view had put the source at the line, as in SourceLayout. */
+  followedAt: number | null;
+  /** How far down the reader's line was in the source before each narrowing, and after the last. */
+  lineTops: number[];
+  /** The source's layout at each size change of its lines in the new window, also after app.css. */
+  layouts: SourceLayout[];
 }
 
 /** A reader's scroll of the split view's source to `line`, which paragraph `paragraph` is on. */
 interface ReaderLine {
   readonly line: number;
   readonly paragraph: number;
+  /** Widths in pixels that the source's lines are narrowed to after it, in turn. */
+  readonly narrowed?: readonly number[];
 }
 
 /**
@@ -656,8 +676,10 @@ interface ReaderLine {
  * moveActiveTab moves there shows line `number` at its top, as the view's
  * following of the page puts it. With `reader`, the reader then turns the
  * wheel over the source and scrolls it to their line, and app.css waits
- * until the page has followed. Then app.css applies, in the window's next
- * frame. Obsidian opens a new window with `window.open` and then adds its
+ * until the page has followed. The source is then narrowed to each of the
+ * reader's `narrowed` widths, as when the window manager resizes the window,
+ * to the next once the view has put the source back at their line (#260).
+ * Then app.css applies, with the last of those widths. Obsidian opens a new window with `window.open` and then adds its
  * styles; on Obsidian 1.5.3, app.css can arrive there after the view has put
  * the sides in step (#165). restoreWindowOpen ends the wrap of `window.open`
  * if no window opened. With `sourceView`, it holds app.css back until the
@@ -676,6 +698,9 @@ async function holdNewWindowStyles(
         followed: false,
         read: false,
         pageY: null,
+        followedAt: null,
+        lineTops: [],
+        layouts: [],
       };
       const main = window as unknown as {
         e2eHeldStyles: HeldStyles;
@@ -689,9 +714,26 @@ async function holdNewWindowStyles(
         delete main.e2eWindowOpen;
         const win = open.apply(this, args) as (Window & typeof globalThis) | null;
         if (!win) return win;
+        const opened = performance.now();
+        const since = (): number => Math.round(performance.now() - opened);
+        /** Records the source's layout at each size change of its lines. */
+        const record = (source: HTMLElement): void => {
+          const lines = source.querySelector("pre")!;
+          new win.ResizeObserver(() => {
+            state.layouts.push({
+              at: since(),
+              styled: state.released,
+              lines: `${lines.offsetWidth}x${lines.offsetHeight}`,
+              window: `${win.innerWidth}x${win.innerHeight}`,
+              scrollTop: source.scrollTop,
+            });
+          }).observe(lines);
+        };
         const release = (link: Element): void => {
           const until = performance.now() + 10_000;
+          const narrowed = [...(reader?.narrowed ?? [])];
           let scrolled = false;
+          let recorded = false;
           const check = (): void => {
             const source = win.document.querySelector<HTMLElement>(
               sourceView
@@ -699,6 +741,10 @@ async function holdNewWindowStyles(
                 : ".html-page-viewer__split .html-page-viewer__source",
             );
             const lines = source?.querySelectorAll<HTMLElement>(".html-page-viewer__source-line");
+            if (source && !recorded) {
+              recorded = true;
+              record(source);
+            }
             const doc =
               win.document.querySelector<HTMLIFrameElement>(
                 "iframe[data-e2e-moved]",
@@ -714,10 +760,12 @@ async function holdNewWindowStyles(
                 Math.abs(source.scrollTop - line.offsetTop) <= 2
               );
             };
-            if (!state.followed)
+            if (!state.followed) {
               state.followed =
                 (sourceView || (root !== null && root.dataset.e2eBefore === undefined)) &&
                 at(number);
+              if (state.followed) state.followedAt = since();
+            }
             if (state.followed && reader && !state.read) {
               if (!scrolled) {
                 scrolled = true;
@@ -739,7 +787,13 @@ async function holdNewWindowStyles(
                 if (state.read) state.pageY = doc!.defaultView!.scrollY;
               }
             }
-            const done = state.followed && (!reader || state.read);
+            if (state.read && narrowed.length > 0 && at(reader!.line)) {
+              const line = lines![reader!.line - 1];
+              if (state.lineTops.length === 0) state.lineTops.push(line.offsetTop);
+              source!.style.maxWidth = `${narrowed.shift()}px`;
+              state.lineTops.push(line.offsetTop);
+            }
+            const done = state.followed && (!reader || (state.read && narrowed.length === 0));
             if (!done && performance.now() < until) {
               win.requestAnimationFrame(check);
               return;
@@ -1323,11 +1377,22 @@ describe("A tab moved to another tab group or window in Obsidian", function () {
   // height without app.css, so holding it back moves nothing, and the test
   // cannot show a drift there. Where the reader scrolled the source last, the
   // source keeps their line, and the page stays where it followed them.
+  //
+  // The window manager can resize the new window too, before the styles arrive.
+  // The source's lines, which narrow to wrap onto more rows, stand in for that,
+  // on both versions (#260). With the view as main at 2933184 has it, the
+  // source kept its line at the first of these changes only.
   for (const [what, reader, line, paragraph] of [
-    ["", undefined, 20, 12],
-    [", after the reader scrolled its source there", { line: 25, paragraph: 17 }, 25, 17],
+    [" (#165)", undefined, 20, 12],
+    [", after the reader scrolled its source there (#165)", { line: 25, paragraph: 17 }, 25, 17],
+    [
+      " and its source's lines narrowed twice, after the reader scrolled its source there (#260)",
+      { line: 25, paragraph: 17, narrowed: [260, 180] },
+      25,
+      17,
+    ],
   ] as const) {
-    it(`keeps the split view's sides in step in a new window once Obsidian's styles arrive there${what} (#165)`, async function () {
+    it(`keeps the split view's sides in step in a new window once Obsidian's styles arrive there${what}`, async function () {
       await openLongPageSplit();
       await nextFrames();
       const styled = await browser.execute((active) => {
@@ -1355,12 +1420,18 @@ describe("A tab moved to another tab group or window in Obsidian", function () {
       } finally {
         await restoreWindowOpen();
       }
-      expect(held).toMatchObject({
-        held: true,
-        released: true,
-        followed: true,
-        read: reader !== undefined,
-      });
+      // Only what the new window did says why a run failed, as in CI (#260).
+      const narrowed = reader && "narrowed" in reader ? reader.narrowed.length : 0;
+      if (
+        !held.held ||
+        !held.followed ||
+        held.read !== (reader !== undefined) ||
+        held.lineTops.length !== (narrowed === 0 ? 0 : narrowed + 1)
+      )
+        throw new Error(`The sides were not in step without app.css: ${JSON.stringify(held)}`);
+      // The premise: each narrowing took the reader's line elsewhere.
+      for (const [index, top] of held.lineTops.slice(1).entries())
+        expect(top).toBeGreaterThan(held.lineTops[index] + 50);
       await browser.waitUntil(
         async () => {
           const source = await movedSplitSource(line);
@@ -1374,9 +1445,15 @@ describe("A tab moved to another tab group or window in Obsidian", function () {
       await nextMovedFrames();
       await nextMovedFrames();
       const source = (await movedSplitSource(line))!;
-      expect(Math.abs(source.scrollTop - source.lineTop)).toBeLessThanOrEqual(2);
       const page = (await pageState(true))!;
-      expect(Math.abs(page.top - paragraph)).toBeLessThanOrEqual(1);
+      if (Math.abs(source.scrollTop - source.lineTop) > 2 || Math.abs(page.top - paragraph) > 1) {
+        const then = await browser.execute(
+          () => (window as unknown as { e2eHeldStyles: HeldStyles }).e2eHeldStyles,
+        );
+        throw new Error(
+          `The source is not at line ${line}, or the page not at paragraph ${paragraph}: ${JSON.stringify({ source, page, ...then })}`,
+        );
+      }
       if (held.pageY !== null) expect(Math.abs(page.scrollY - held.pageY)).toBeLessThanOrEqual(2);
     });
   }

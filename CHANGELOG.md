@@ -8,6 +8,11 @@ one has. Upstream's own releases follow at the [end](#upstream-releases).
 
 ## Unreleased
 
+- After a tab moves to a new window, the split view's source keeps its line also where the window's
+  layout changes more than once in the 2 seconds after that, as when the window is resized before
+  Obsidian's styles arrive there. Before, a second change left the source up to some lines away from
+  the page until the next scroll (#260).
+
 ## [0.7.0](.github/release-notes/0.7.0.md) - 2027-01-01
 
 - Pages never run scripts: the toolbar's **Scripts** button and the settings **Scripts when a page
